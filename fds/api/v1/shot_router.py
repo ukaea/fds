@@ -1,4 +1,5 @@
-from typing import Annotated, Iterable
+from collections.abc import Iterable
+from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
@@ -250,8 +251,7 @@ def export_shots(
         shot_service.to_read_model(s)
         for s in shot_service.stream_by_device_name(device_name, user=user)
     )
-    for row in rows:
-        yield row
+    yield from rows
 
 @router.patch(
     "/devices/{device_name}/shots/{shot_id}",

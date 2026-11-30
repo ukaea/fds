@@ -1,4 +1,5 @@
-from typing import Annotated, Iterable
+from collections.abc import Iterable
+from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
@@ -131,8 +132,7 @@ def export_collections(
             user=user, device_name=device_name, shot_id=shot_id
         )
     )
-    for row in rows:
-        yield row
+    yield from rows
 
 @router.get(
     "/collections/properties",

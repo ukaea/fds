@@ -1,8 +1,9 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, distinct, func, select, tuple_
 
 from fds.auth.access_control import (
@@ -11,8 +12,8 @@ from fds.auth.access_control import (
     validate_policy_fields,
 )
 from fds.auth.permissions import check_device_admin, check_shot_operator
-from fds.core.context import ReadTier
 from fds.core.config import config
+from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.core.timeutils import as_utc
 from fds.models.available_properties import (

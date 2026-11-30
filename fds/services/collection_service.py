@@ -11,12 +11,11 @@ from sqlmodel import Session, col, select
 from fds.auth.access_control import (
     check_read,
     get_effective_access_level,
-    get_effective_policy,
     get_effective_policies,
     validate_policy_fields,
 )
-from fds.core.config import config
 from fds.auth.permissions import check_device_admin, check_is_admin
+from fds.core.config import config
 from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.activity import Activity, ActivityType
@@ -32,9 +31,9 @@ from fds.models.collection import (
 )
 from fds.models.dataset import Dataset, DatasetRead
 from fds.models.device import Device
-from fds.models.shot import Shot
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.scope import CatalogueScope, DeviceScope
+from fds.models.shot import Shot
 from fds.services import replacements
 from fds.services.activity_service import ActivityService
 from fds.services.available_properties import (
