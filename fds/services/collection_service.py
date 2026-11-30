@@ -1,17 +1,21 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import structlog
 from psycopg.errors import UniqueViolation
 from sqlalchemy import ColumnElement
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
 from fds.auth.access_control import (
     check_read,
+    get_effective_access_level,
+    get_effective_policy,
     get_effective_policies,
     validate_policy_fields,
 )
+from fds.core.config import config
 from fds.auth.permissions import check_device_admin, check_is_admin
 from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
@@ -28,6 +32,7 @@ from fds.models.collection import (
 )
 from fds.models.dataset import Dataset, DatasetRead
 from fds.models.device import Device
+from fds.models.shot import Shot
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.scope import CatalogueScope, DeviceScope
 from fds.services import replacements
@@ -380,6 +385,49 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             user=user,
         )
         return self._page(clauses, user, offset, limit)
+
+    def stream(
+        self,
+        user: AuthenticatedUser = ANONYMOUS_USER,
+        *,
+        device_name: str | None = None,
+        shot_id: str | None = None,
+        batch_size: int | None = None,
+    ) -> Iterator[Collection]:
+        """Yield Collections the user can read, fetched in batches via ``yield_per``.
+
+        Mirrors the list endpoint filter semantics: passing ``device_name``
+        and/or ``shot_id`` narrows the scope. With no filters, every
+        Collection the user can read is yielded.
+
+        Per-row access filtering uses :meth:`is_accessible`, which never raises.
+        Rows the user cannot read are silently skipped.
+
+        The ``Collection → Shot → Device`` chain is eager-loaded so the
+        per-row access-level inheritance walk does not trigger N+1 queries
+        inside the stream. Member datasets and child collections are *not*
+        eager-loaded — the streaming export emits flat metadata only;
+        clients pull membership separately by Collection ID.
+        """
+        if batch_size is None:
+            batch_size = config.EXPORT_BATCH_SIZE
+
+        statement = select(Collection).options(
+            selectinload(Collection.shot).selectinload(Shot.device),  # type: ignore[arg-type]
+        )
+        if device_name is not None:
+            statement = statement.where(Collection.device_name == device_name)
+        if shot_id is not None:
+            statement = statement.where(Collection.shot_id == shot_id)
+        statement = statement.execution_options(yield_per=batch_size)
+
+        for collection in self.session.exec(statement):
+            try: 
+                self.check_read_access(collection, user)
+            except ForbiddenError:
+                continue
+            else:
+                yield collection
 
     def available_properties(
         self,
@@ -799,6 +847,32 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             )
             for collection, policy in zip(collections, policies, strict=True)
         ]
+    
+    def to_flat_read_model(self, collection: Collection) -> CollectionRead:
+        """Convert a Collection to a ``CollectionRead`` without inlined members.
+
+        Used by the streaming export so the per-row payload stays bounded:
+        ``datasets`` and ``child_collections`` are set to ``None``; clients
+        fetch membership separately by Collection ID. ``effective_access_level``
+        is still resolved via the inheritance chain.
+        """
+        activities = ActivityService(self.session).get_summaries([collection.activity_id])
+
+        return CollectionRead.model_validate(
+            collection,
+            update={
+                "effective_access_level": get_effective_access_level(
+                    collection, self.session
+                ),
+                "activity": (
+                    activities.get(collection.activity_id)
+                    if collection.activity_id
+                    else None
+                ),
+                "datasets": None,
+                "child_collections": None,
+            },
+        )
 
     def _check_write_auth(
         self, collection: Collection, user: AuthenticatedUser

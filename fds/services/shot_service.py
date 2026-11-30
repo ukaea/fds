@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterator
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, distinct, func, select, tuple_
@@ -12,6 +12,7 @@ from fds.auth.access_control import (
 )
 from fds.auth.permissions import check_device_admin, check_shot_operator
 from fds.core.context import ReadTier
+from fds.core.config import config
 from fds.core.naming import normalise_device_name
 from fds.core.timeutils import as_utc
 from fds.models.available_properties import (
@@ -30,6 +31,7 @@ from fds.services.exceptions import (
     ConflictError,
     DeviceNotFoundError,
     FDSValidationError,
+    ForbiddenError,
     ResourceNotFoundError,
 )
 from fds.services.filters import (
@@ -165,6 +167,39 @@ class ShotService(BaseService[Shot, ShotCreate, ShotUpdate]):
             Shot.id == shot_id, Shot.device_name == normalise_device_name(device_name)
         )
         return self.session.exec(statement).first()
+
+    def stream_by_device_name(
+        self,
+        device_name: str,
+        user: AuthenticatedUser = ANONYMOUS_USER,
+        *,
+        batch_size: int | None = None,
+    ) -> Iterator[Shot]:
+        """Yield shots for a device that the user can read, batched via ``yield_per``.
+
+        Per-row access filtering uses :meth:`is_accessible`, which never raises;
+        rows the user cannot read are silently skipped.
+
+        ``Shot.device`` is eager-loaded so the read-model conversion (which
+        walks the access-level inheritance chain) does not trigger N+1 queries
+        inside the stream.
+        """
+        if batch_size is None:
+            batch_size = config.EXPORT_BATCH_SIZE
+
+        statement = (
+            select(Shot)
+            .where(Shot.device_name == device_name)
+            .options(selectinload(Shot.device))  # type: ignore[arg-type]
+            .execution_options(yield_per=batch_size)
+        )
+        for shot in self.session.exec(statement):
+            try:
+                self.check_read_access(shot, user)
+            except ForbiddenError:
+                continue
+            else:
+                yield shot
 
     def _resolve_shot(self, shot_id: str, device_name: str) -> Shot:
         """

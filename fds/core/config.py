@@ -175,6 +175,10 @@ class Config(BaseSettings):
         default=[], validation_alias="FDS_STORAGE_PROVIDERS"
     )
 
+    EXPORT_BATCH_SIZE: int = Field(
+        default=1000, validation_alias="FDS_EXPORT_BATCH_SIZE"
+    )
+
     @field_validator("STORAGE_PROVIDERS")
     @classmethod
     def validate_storage_providers(
