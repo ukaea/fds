@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Iterable
 
 from fastapi import APIRouter, Query, status
 
@@ -205,6 +205,41 @@ def read_datasets_shot(
             include_annotations=includes.include_annotations,
         ),
     )
+
+@router.get(
+    "/datasets/export",
+    responses={
+        200: {
+            "content": {"application/x-ndjson": {}},
+            "description": (
+                "NDJSON stream of DatasetRead records, one per line. "
+                "Optional `device_name` and `shot_id` query parameters narrow "
+                "the scope to mirror the path-based list endpoints."
+            ),
+        }
+    },
+)
+def export_datasets(
+    *,
+    dataset_service: DatasetServiceDep,
+    user: CurrentUserDep,
+    device_name: str | None = None,
+    shot_id: str | None = None,
+) -> Iterable[DatasetRead]:
+    """Stream every Dataset the caller can read as NDJSON (ADR-0020).
+
+    Auth posture mirrors the corresponding list endpoint: open to anonymous
+    callers; per-row access filtering silently drops records the caller
+    cannot see. An empty result set returns 200 with an empty body.
+    """
+    rows = (
+        dataset_service.to_read_model(d)
+        for d in dataset_service.stream(
+            user=user, device_name=device_name, shot_id=shot_id
+        )
+    )
+    for row in rows:
+        yield row
 
 
 @router.get(

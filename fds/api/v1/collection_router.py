@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Iterable
 
 from fastapi import APIRouter, Query, status
 
@@ -96,6 +96,43 @@ def read_collections_global(
         jsonld=lambda base: collection_service.to_dcat_listing(collections, base, user),
     )
 
+@router.get(
+    "/collections/export",
+    responses={
+        200: {
+            "content": {"application/x-ndjson": {}},
+            "description": (
+                "NDJSON stream of CollectionRead records, one per line. "
+                "Optional `device_name` and `shot_id` query parameters narrow "
+                "the scope to mirror the path-based list endpoints. "
+                "Member datasets and child collections are omitted from the "
+                "stream — clients pull membership separately by Collection ID."
+            ),
+        }
+    },
+)
+def export_collections(
+    *,
+    collection_service: CollectionServiceDep,
+    user: CurrentUserDep,
+    device_name: str | None = None,
+    shot_id: str | None = None,
+) -> Iterable[CollectionRead]:
+    """Stream every Collection the caller can read as NDJSON (ADR-0020).
+
+    Emits flat metadata only (no inlined member datasets or child
+    collections), so the per-row payload stays bounded. Auth posture
+    mirrors the list endpoint: open to anonymous callers, with per-row
+    access filtering silently dropping records the caller cannot see.
+    """
+    rows = (
+        collection_service.to_flat_read_model(c)
+        for c in collection_service.stream(
+            user=user, device_name=device_name, shot_id=shot_id
+        )
+    )
+    for row in rows:
+        yield row
 
 @router.get(
     "/collections/properties",
