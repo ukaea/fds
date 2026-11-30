@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from itertools import pairwise
 
@@ -143,6 +144,37 @@ def test_read_all_collections_by_scope(
     response = test_client.get("/v1/collections?scope=shot", headers=admin_user_token)
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["shot-col"]
+
+
+def test_export_collections_as_ndjson_with_shot_filter(
+    test_client: TestClient,
+    session: Session,
+    admin_user_token: dict,
+):
+    _make_device(session)
+    _make_shot(session, "s1")
+    _make_shot(session, "s2")
+    _make_collection(session, "shot-one", device="dev", shot_id="s1")
+    _make_collection(session, "shot-two", device="dev", shot_id="s2")
+
+    response = test_client.get(
+        "/v1/collections/export?device_name=dev&shot_id=s1",
+        headers=admin_user_token,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/jsonl")
+    rows = [json.loads(line) for line in response.text.splitlines()]
+    assert [row["name"] for row in rows] == ["shot-one"]
+    assert not rows[0].get("datasets")
+    assert not rows[0].get("child_collections")
+
+    empty_response = test_client.get(
+        "/v1/collections/export?device_name=dev&shot_id=missing",
+        headers=admin_user_token,
+    )
+    assert empty_response.status_code == 200
+    assert empty_response.content == b""
 
 
 def test_find_global_collection_by_name(

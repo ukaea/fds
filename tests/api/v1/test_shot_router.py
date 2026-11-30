@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
@@ -384,3 +386,33 @@ def test_read_shots_include_device(
     assert "device" in data[0]
     assert data[0]["device"]["name"] == "mast"
     assert "device_id" not in data[0]
+
+
+def test_export_shots_as_ndjson(
+    test_client: TestClient,
+    session: Session,
+    admin_user_token: dict,
+):
+    DeviceService(session).create(DeviceCreate(name="MAST"), user=admin_user)
+    ShotService(session).create(
+        ShotCreate(id="shot-1", device_name="MAST"), user=admin_user
+    )
+    ShotService(session).create(
+        ShotCreate(id="shot-2", device_name="MAST"), user=admin_user
+    )
+    session.commit()
+
+    response = test_client.get(
+        "/v1/devices/mast/shots/export", headers=admin_user_token
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/jsonl")
+    rows = [json.loads(line) for line in response.text.splitlines()]
+    assert {row["id"] for row in rows} == {"shot-1", "shot-2"}
+
+    empty_response = test_client.get(
+        "/v1/devices/unknown/shots/export", headers=admin_user_token
+    )
+    assert empty_response.status_code == 200
+    assert empty_response.content == b""

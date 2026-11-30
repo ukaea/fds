@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
@@ -76,6 +77,58 @@ def test_create_shot_dataset(
     assert data["name"] == "efit"
     assert data["device_name"] == "mast"
     assert data["shot_id"] == "123"
+
+
+def test_export_datasets_as_ndjson_with_shot_filter(
+    test_client: TestClient,
+    session: Session,
+    admin_user_token: dict,
+):
+    DeviceService(session).create(DeviceCreate(name="MAST"), user=admin_user)
+    ShotService(session).create(
+        ShotCreate(id="s1", device_name="MAST"), user=admin_user
+    )
+    ShotService(session).create(
+        ShotCreate(id="s2", device_name="MAST"), user=admin_user
+    )
+    DatasetService(session).create(
+        DatasetCreate(
+            name="shot-one",
+            level=1,
+            url="s3://bucket/shot-one",
+            device_name="mast",
+            shot_id="s1",
+        ),
+        user=admin_user,
+    )
+    DatasetService(session).create(
+        DatasetCreate(
+            name="shot-two",
+            level=1,
+            url="s3://bucket/shot-two",
+            device_name="mast",
+            shot_id="s2",
+        ),
+        user=admin_user,
+    )
+    session.commit()
+
+    response = test_client.get(
+        "/v1/datasets/export?device_name=mast&shot_id=s1",
+        headers=admin_user_token,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/jsonl")
+    rows = [json.loads(line) for line in response.text.splitlines()]
+    assert [row["name"] for row in rows] == ["shot-one"]
+
+    empty_response = test_client.get(
+        "/v1/datasets/export?device_name=mast&shot_id=missing",
+        headers=admin_user_token,
+    )
+    assert empty_response.status_code == 200
+    assert empty_response.content == b""
 
 
 def test_find_shot_dataset_by_name(
