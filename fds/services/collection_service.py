@@ -421,7 +421,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         statement = statement.execution_options(yield_per=batch_size)
 
         for collection in self.session.exec(statement):
-            try: 
+            try:
                 self.check_read_access(collection, user)
             except ForbiddenError:
                 continue
@@ -846,7 +846,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             )
             for collection, policy in zip(collections, policies, strict=True)
         ]
-    
+
     def to_flat_read_model(self, collection: Collection) -> CollectionRead:
         """Convert a Collection to a ``CollectionRead`` without inlined members.
 
@@ -855,7 +855,9 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         fetch membership separately by Collection ID. ``effective_access_level``
         is still resolved via the inheritance chain.
         """
-        activities = ActivityService(self.session).get_summaries([collection.activity_id])
+        activities = ActivityService(self.session).get_summaries(
+            [collection.activity_id]
+        )
 
         return CollectionRead.model_validate(
             collection,

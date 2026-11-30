@@ -224,6 +224,7 @@ def read_shot(
         ),
     )
 
+
 @router.get(
     "/devices/{device_name}/shots/export",
     responses={
@@ -252,6 +253,7 @@ def export_shots(
         for s in shot_service.stream_by_device_name(device_name, user=user)
     )
     yield from rows
+
 
 @router.patch(
     "/devices/{device_name}/shots/{shot_id}",

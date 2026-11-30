@@ -97,6 +97,7 @@ def read_collections_global(
         jsonld=lambda base: collection_service.to_dcat_listing(collections, base, user),
     )
 
+
 @router.get(
     "/collections/export",
     responses={
@@ -133,6 +134,7 @@ def export_collections(
         )
     )
     yield from rows
+
 
 @router.get(
     "/collections/properties",
