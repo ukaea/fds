@@ -188,6 +188,35 @@ def read_shot_property_values(
         limit=limit,
     )
 
+@router.get(
+    "/devices/{device_name}/shots/export",
+    responses={
+        200: {
+            "content": {"application/x-ndjson": {}},
+            "description": (
+                "NDJSON stream of ShotRead records for the given device, one per line."
+            ),
+        }
+    },
+)
+def export_shots(
+    *,
+    device_name: str,
+    shot_service: ShotServiceDep,
+    user: CurrentUserDep,
+) -> Iterable[ShotRead]:
+    """Stream every Shot for a device that the caller can read as NDJSON (ADR-0020).
+
+    Auth posture mirrors the corresponding list endpoint: open to anonymous
+    callers; per-row access filtering silently drops records the caller
+    cannot see. An empty result set returns 200 with an empty body.
+    """
+    rows = (
+        shot_service.to_read_model(s)
+        for s in shot_service.stream_by_device_name(device_name, user=user)
+    )
+    yield from rows
+
 
 @router.get(
     "/devices/{device_name}/shots/{shot_id}",
@@ -223,36 +252,6 @@ def read_shot(
             user=user,
         ),
     )
-
-
-@router.get(
-    "/devices/{device_name}/shots/export",
-    responses={
-        200: {
-            "content": {"application/x-ndjson": {}},
-            "description": (
-                "NDJSON stream of ShotRead records for the given device, one per line."
-            ),
-        }
-    },
-)
-def export_shots(
-    *,
-    device_name: str,
-    shot_service: ShotServiceDep,
-    user: CurrentUserDep,
-) -> Iterable[ShotRead]:
-    """Stream every Shot for a device that the caller can read as NDJSON (ADR-0020).
-
-    Auth posture mirrors the corresponding list endpoint: open to anonymous
-    callers; per-row access filtering silently drops records the caller
-    cannot see. An empty result set returns 200 with an empty body.
-    """
-    rows = (
-        shot_service.to_read_model(s)
-        for s in shot_service.stream_by_device_name(device_name, user=user)
-    )
-    yield from rows
 
 
 @router.patch(
