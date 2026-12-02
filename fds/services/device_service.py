@@ -11,7 +11,6 @@ from fds.auth.access_control import (
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_is_admin
-from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.device import Device, DeviceCreate, DeviceRead, DeviceUpdate
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
@@ -43,15 +42,6 @@ class DeviceService(BaseService[Device, DeviceCreate, DeviceUpdate]):
             "Use get_by_name(name, user) instead."
         )
 
-    def check_read_access(
-        self,
-        device: Device,
-        user: AuthenticatedUser,
-        tier: ReadTier = ReadTier.READ,
-    ) -> None:
-        """Enforce read access, and record it when the resource is not public."""
-        check_read(device, self.session, user, tier)
-
     def get_multi(
         self,
         *,
@@ -76,7 +66,7 @@ class DeviceService(BaseService[Device, DeviceCreate, DeviceUpdate]):
         Raises ``ForbiddenError`` if ``user`` lacks read access.
         """
         device = self._get_by_name(name)
-        self.check_read_access(device, user)
+        check_read(device, self.session, user)
         return device
 
     def _get_by_name(self, name: str) -> Device:

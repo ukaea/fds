@@ -3,6 +3,8 @@ from typing import Any
 
 from sqlmodel import Session, SQLModel, inspect, select
 
+from fds.services.exceptions import ResourceNotFoundError
+
 
 class BaseService[ModelType: SQLModel, CreateType: SQLModel, UpdateType: SQLModel]:
     def __init__(self, model: type[ModelType], session: Session):
@@ -20,6 +22,13 @@ class BaseService[ModelType: SQLModel, CreateType: SQLModel, UpdateType: SQLMode
         Get a single object by ID.
         """
         return self.session.get(self.model, id)
+
+    def get_or_raise(self, id: Any) -> ModelType:
+        """The record with ``id``, or ``ResourceNotFoundError``."""
+        record = self.get(id)
+        if record is None:
+            raise ResourceNotFoundError(f"{self.model.__name__} {id} not found")
+        return record
 
     def get_multi(self, *, offset: int = 0, limit: int = 100) -> Sequence[ModelType]:
         """

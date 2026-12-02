@@ -1,7 +1,11 @@
 import pytest
 from sqlmodel import Session
 
-from fds.auth.access_control import get_effective_policy, validate_allowed_idps
+from fds.auth.access_control import (
+    check_read,
+    get_effective_policy,
+    validate_allowed_idps,
+)
 from fds.core.config import config
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.dataset import (
@@ -230,7 +234,7 @@ def test_read_access_allowed_idp_permitted(dataset_service, device_service, admi
     )
     user = AuthenticatedUser(id="u1", roles=(), issuer=IDP_A)
     # Should not raise — correct IdP, auth-only gate satisfied
-    dataset_service.check_read_access(ds, user)
+    check_read(ds, dataset_service.session, user)
 
 
 def test_read_access_wrong_idp_denied(dataset_service, device_service, admin_user):
@@ -252,7 +256,7 @@ def test_read_access_wrong_idp_denied(dataset_service, device_service, admin_use
     )
     user = AuthenticatedUser(id="u2", roles=(), issuer=IDP_B)
     with pytest.raises(ForbiddenError, match="identity provider"):
-        dataset_service.check_read_access(ds, user)
+        check_read(ds, dataset_service.session, user)
 
 
 def test_read_access_restricted_empty_roles_auth_only_gate(dataset_service, admin_user):
@@ -275,7 +279,7 @@ def test_read_access_restricted_empty_roles_auth_only_gate(dataset_service, admi
     )
     user = AuthenticatedUser(id="u3", roles=(), issuer="https://test-idp.com")
     # Should not raise — auth-only gate, user is authenticated
-    dataset_service.check_read_access(ds, user)
+    check_read(ds, dataset_service.session, user)
 
 
 def test_read_access_restricted_empty_roles_anonymous_denied(
@@ -293,7 +297,7 @@ def test_read_access_restricted_empty_roles_anonymous_denied(
         user=admin_user,
     )
     with pytest.raises(ForbiddenError, match="Authentication required"):
-        dataset_service.check_read_access(ds, ANONYMOUS_USER)
+        check_read(ds, dataset_service.session, ANONYMOUS_USER)
 
 
 def test_download_allowed_idp_correct_role(session, device_service, admin_user):

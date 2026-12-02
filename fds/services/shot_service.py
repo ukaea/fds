@@ -14,7 +14,6 @@ from fds.auth.access_control import (
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_sets_write_roles
-from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.core.timeutils import as_utc
 from fds.models.available_properties import (
@@ -88,15 +87,6 @@ def validate_temporal_fields(
 class ShotService(BaseService[Shot, ShotCreate, ShotUpdate]):
     def __init__(self, session: Session):
         super().__init__(Shot, session)
-
-    def check_read_access(
-        self,
-        shot: Shot,
-        user: AuthenticatedUser,
-        tier: ReadTier = ReadTier.READ,
-    ) -> None:
-        """Enforce read access, and record it when the resource is not public."""
-        check_read(shot, self.session, user, tier)
 
     def create(
         self,
@@ -190,7 +180,7 @@ class ShotService(BaseService[Shot, ShotCreate, ShotUpdate]):
         Resolves the device, fetches the shot, and enforces read access.
         """
         shot = self._resolve_shot(shot_id, device_name)
-        self.check_read_access(shot, user)
+        check_read(shot, self.session, user)
         return shot
 
     def get_multi_by_device_name(

@@ -18,11 +18,7 @@ from fds.models.device import Device
 from fds.models.identity import AuthenticatedUser
 from fds.models.source import Source, SourceCreate, SourceRead, SourceUpdate
 from fds.services.base_service import BaseService
-from fds.services.exceptions import (
-    ConflictError,
-    DeviceNotFoundError,
-    ResourceNotFoundError,
-)
+from fds.services.exceptions import ConflictError, DeviceNotFoundError
 from fds.services.visibility import read_page, readable_clause, readable_only
 
 
@@ -124,28 +120,20 @@ class SourceService(BaseService[Source, SourceCreate, SourceUpdate]):
         """
         Update a source. Resolves the source by ID internally.
         """
-        db_obj = self.get(id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Source {id} not found")
-
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
         check_policy_update(user, db_obj, obj_in.model_dump(exclude_unset=True))
         return self.update_unchecked(db_obj=db_obj, obj_in=obj_in)
 
     def delete(self, id: int, user: AuthenticatedUser) -> bool:
         """Delete a source with authorization."""
-        db_obj = self.get(id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Source {id} not found")
-
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
         return self.delete_unchecked(id)
 
     def get_readable_or_raise(self, id: int, user: AuthenticatedUser) -> Source:
         """The Source with ``id``, if ``user`` may read it."""
-        source = self.get(id)
-        if not source:
-            raise ResourceNotFoundError(f"Source {id} not found")
+        source = self.get_or_raise(id)
         check_read(source, self.session, user)
         return source
 

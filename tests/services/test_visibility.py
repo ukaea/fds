@@ -1,7 +1,11 @@
 import pytest
 from sqlmodel import Session, select
 
-from fds.auth.access_control import check_read
+from fds.auth.access_control import (
+    check_read,
+    check_read_with_policy,
+    get_effective_policy,
+)
 from fds.core.context import ReadTier, drain_restricted_access, request_context
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import Collection, CollectionCreate
@@ -275,7 +279,7 @@ def test_global_admin_reads_every_record(session: Session, admin_user):
     listed = [d.id for d in service.get_datasets_for_device("DEV", admin_user)]
     team_only = service.get(ids[2])
     assert team_only is not None
-    service.check_read_access(team_only, admin_user)
+    check_read(team_only, session, admin_user)
 
     assert listed == ids
 
@@ -355,7 +359,9 @@ def test_readable_only_filters_as_check_read_does(
         expected = []
         for record in records:
             try:
-                check_read(record, session, user, ReadTier.LISTED)
+                check_read_with_policy(
+                    record, get_effective_policy(record, session), user, ReadTier.LISTED
+                )
             except ForbiddenError:
                 continue
             expected.append(record)

@@ -1,6 +1,7 @@
 import pytest
 from sqlmodel import Session
 
+from fds.auth.access_control import check_read
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate, DatasetUpdate, GeneratedDatasetCreate
@@ -60,11 +61,10 @@ def test_device_read_roles_read_restricted_datasets(
     session: Session, admin_user: AuthenticatedUser, shot_id: str | None
 ):
     dataset = restricted_dataset(session, admin_user, shot_id)
-    datasets = DatasetService(session)
 
-    datasets.check_read_access(dataset, MAST_READER)
+    check_read(dataset, session, MAST_READER)
     with pytest.raises(ForbiddenError, match="one of roles: mast-read, mast-write"):
-        datasets.check_read_access(dataset, JET_READER)
+        check_read(dataset, session, JET_READER)
 
 
 @pytest.mark.usefixtures("mast")
@@ -83,16 +83,16 @@ def test_device_read_roles_read_restricted_collections(
         admin_user,
     )
 
-    collections.check_read_access(collection, MAST_READER)
+    check_read(collection, session, MAST_READER)
     with pytest.raises(ForbiddenError, match="mast-read"):
-        collections.check_read_access(collection, JET_READER)
+        check_read(collection, session, JET_READER)
 
 
 @pytest.mark.usefixtures("mast")
 def test_a_write_role_reads_too(session: Session, admin_user: AuthenticatedUser):
     dataset = restricted_dataset(session, admin_user)
 
-    DatasetService(session).check_read_access(dataset, MAST_WRITER)
+    check_read(dataset, session, MAST_WRITER)
 
 
 @pytest.mark.usefixtures("mast")
@@ -103,7 +103,7 @@ def test_any_one_listed_read_role_is_enough(
         session, admin_user, read_roles=["mast-read", "jet-collab"]
     )
 
-    DatasetService(session).check_read_access(dataset, JET_COLLAB)
+    check_read(dataset, session, JET_COLLAB)
 
 
 def test_a_public_device_names_read_roles_for_its_restricted_records(
@@ -118,9 +118,9 @@ def test_a_public_device_names_read_roles_for_its_restricted_records(
         admin_user,
     )
 
-    DatasetService(session).check_read_access(dataset, MAST_READER)
+    check_read(dataset, session, MAST_READER)
     with pytest.raises(ForbiddenError, match="mast-read"):
-        DatasetService(session).check_read_access(dataset, JET_READER)
+        check_read(dataset, session, JET_READER)
 
 
 def test_a_device_with_no_lists_is_fds_admin_only(
@@ -133,7 +133,7 @@ def test_a_device_with_no_lists_is_fds_admin_only(
     )
 
     with pytest.raises(ForbiddenError, match="requires role: fds-admin"):
-        DatasetService(session).check_read_access(dataset, JET_READER)
+        check_read(dataset, session, JET_READER)
     with pytest.raises(ForbiddenError, match="requires role: fds-admin"):
         DatasetService(session).create(
             DatasetCreate(name="lidar", device_name="JET"), JET_READER

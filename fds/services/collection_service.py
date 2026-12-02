@@ -18,7 +18,6 @@ from fds.auth.access_control import (
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_sets_write_roles
-from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.activity import Activity, ActivityType
 from fds.models.available_properties import AvailableProperties
@@ -97,15 +96,6 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
     def __init__(self, session: Session):
         """Initialise the service with a database session."""
         super().__init__(model=Collection, session=session)
-
-    def check_read_access(
-        self,
-        collection: Collection,
-        user: AuthenticatedUser,
-        tier: ReadTier = ReadTier.READ,
-    ) -> None:
-        """Enforce read access, and record it when the resource is not public."""
-        check_read(collection, self.session, user, tier)
 
     def create(self, obj_in: CollectionCreate, user: AuthenticatedUser) -> Collection:
         """Create a new Collection at Global, Device, or Shot scope.
@@ -198,10 +188,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         Re-validates policy fields using the merged (existing + incoming) state
         to catch invariant violations introduced by partial updates.
         """
-        db_obj = self.get(id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Collection {id} not found")
-
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
 
         if obj_in.device_name is not None:
@@ -274,10 +261,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         Member Datasets are not affected — membership records are removed but
         the Datasets themselves remain unchanged.
         """
-        db_obj = self.get(id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Collection {id} not found")
-
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
 
         return self.delete_unchecked(id)
@@ -471,7 +455,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         )
         collection = self.session.exec(statement).first()
         if collection:
-            self.check_read_access(collection, user)
+            check_read(collection, self.session, user)
         return collection
 
     def get_collections_for_device(
@@ -546,14 +530,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         ``ResourceNotFoundError`` if either the Collection or Dataset does not
         exist, and ``ConflictError`` if the Dataset is already a member.
         """
-        collection = self.get(collection_id)
-        if not collection:
-            raise ResourceNotFoundError(f"Collection {collection_id} not found")
-
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-
+        collection = self.get_or_raise(collection_id)
+        DatasetService(self.session).get_or_raise(dataset_id)
         check_write(collection, self.session, user)
 
         existing = self.session.get(CollectionDataset, (collection_id, dataset_id))
@@ -575,10 +553,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         Enforces write authorization. Raises ``ResourceNotFoundError`` if the
         Collection does not exist or the Dataset is not currently a member.
         """
-        collection = self.get(collection_id)
-        if not collection:
-            raise ResourceNotFoundError(f"Collection {collection_id} not found")
-
+        collection = self.get_or_raise(collection_id)
         check_write(collection, self.session, user)
 
         membership = self.session.get(CollectionDataset, (collection_id, dataset_id))
@@ -603,14 +578,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         if parent_id == child_id:
             raise FDSValidationError("A Collection cannot contain itself")
 
-        parent = self.get(parent_id)
-        if not parent:
-            raise ResourceNotFoundError(f"Collection {parent_id} not found")
-
-        child = self.get(child_id)
-        if not child:
-            raise ResourceNotFoundError(f"Collection {child_id} not found")
-
+        parent = self.get_or_raise(parent_id)
+        self.get_or_raise(child_id)
         check_write(parent, self.session, user)
 
         existing = self.session.get(CollectionMember, (parent_id, child_id))
@@ -658,10 +627,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         ``ResourceNotFoundError`` if the parent does not exist or the child is
         not currently nested within it.
         """
-        parent = self.get(parent_id)
-        if not parent:
-            raise ResourceNotFoundError(f"Collection {parent_id} not found")
-
+        parent = self.get_or_raise(parent_id)
         check_write(parent, self.session, user)
 
         membership = self.session.get(CollectionMember, (parent_id, child_id))
@@ -907,10 +873,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         self, collection_id: int, user: AuthenticatedUser
     ) -> Collection:
         """Retrieve a Collection by id, enforcing read access."""
-        collection = self.get(collection_id)
-        if not collection:
-            raise ResourceNotFoundError(f"Collection {collection_id} not found")
-        self.check_read_access(collection, user)
+        collection = self.get_or_raise(collection_id)
+        check_read(collection, self.session, user)
         return collection
 
     def get_activity(self, collection_id: int, user: AuthenticatedUser) -> Activity:

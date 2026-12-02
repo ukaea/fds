@@ -23,7 +23,6 @@ from fds.auth.access_control import (
 )
 from fds.auth.permissions import check_sets_write_roles
 from fds.core.config import AzureStorageProvider, S3StorageProvider, config
-from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.activity import (
     Activity,
@@ -319,14 +318,13 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             readable_clause(self.session, Shot, user, select(Shot).where(*matching)),
         )
 
-    def check_read_access(
-        self,
-        dataset: Dataset,
-        user: AuthenticatedUser,
-        tier: ReadTier = ReadTier.READ,
-    ) -> None:
-        """Enforce read access, and record it when the resource is not public."""
-        check_read(dataset, self.session, user, tier)
+    def get_readable_or_raise(
+        self, dataset_id: int, user: AuthenticatedUser
+    ) -> Dataset:
+        """The dataset with ``dataset_id``, if ``user`` may read it."""
+        dataset = self.get_or_raise(dataset_id)
+        check_read(dataset, self.session, user)
+        return dataset
 
     def get_activity(self, dataset_id: int, user: AuthenticatedUser) -> Activity:
         """The Activity that produced the dataset, for a caller who may read it.
@@ -337,10 +335,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         response does not reveal whether a dataset the caller cannot read has
         provenance recorded.
         """
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-        self.check_read_access(dataset, user)
+        dataset = self.get_readable_or_raise(dataset_id, user)
         if not dataset.activity_id:
             raise ResourceNotFoundError(
                 f"Dataset {dataset_id} has no associated activity"
@@ -595,7 +590,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         user: AuthenticatedUser,
     ) -> DatasetDerivation:
         """Assert an upstream this dataset was derived from. Requires write access."""
-        dataset = self._require_dataset(dataset_id)
+        dataset = self.get_or_raise(dataset_id)
         check_write(dataset, self.session, user)
         self._validate_derivation(obj_in, dataset_id=dataset_id)
 
@@ -609,7 +604,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         self, *, dataset_id: int, derivation_id: int, user: AuthenticatedUser
     ) -> bool:
         """Retract an asserted upstream. Requires write access."""
-        dataset = self._require_dataset(dataset_id)
+        dataset = self.get_or_raise(dataset_id)
         check_write(dataset, self.session, user)
 
         link = self.session.get(DatasetDerivation, derivation_id)
@@ -634,8 +629,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         router, so a caller cannot reach a restricted dataset's provenance by
         going straight to the sub-resource.
         """
-        dataset = self._require_dataset(dataset_id)
-        self.check_read_access(dataset, user)
+        self.get_readable_or_raise(dataset_id, user)
         statement = (
             select(DatasetDerivation)
             .where(DatasetDerivation.dataset == dataset_id)
@@ -660,8 +654,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         down every path that reaches it. The response is therefore bounded by the
         number of distinct datasets reachable, with no depth limit needed.
         """
-        dataset = self._require_dataset(dataset_id)
-        self.check_read_access(dataset, user)
+        dataset = self.get_readable_or_raise(dataset_id, user)
         return self._expand_lineage(dataset, user, expanded=set())
 
     def _expand_lineage(
@@ -711,17 +704,11 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             return DatasetLineageNode(dataset_id=source_id, missing=True)
 
         try:
-            self.check_read_access(upstream, user)
+            check_read(upstream, self.session, user)
         except ForbiddenError:
             return DatasetLineageNode(dataset_id=source_id, restricted=True)
 
         return self._expand_lineage(upstream, user, expanded)
-
-    def _require_dataset(self, dataset_id: int) -> Dataset:
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-        return dataset
 
     def _persist(self, db_obj: Dataset, name: str) -> Dataset:
         """Add, commit (mapping a uniqueness violation to 409), refresh, and return."""
@@ -745,20 +732,13 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                 f"Dataset '{name}' already exists in this context"
             ) from e
 
-    def _get_or_raise(self, id: int) -> Dataset:
-        """Fetch a dataset by id or raise ``ResourceNotFoundError``."""
-        db_obj = self.get(id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Dataset {id} not found")
-        return db_obj
-
     def update(
         self, *, id: int, obj_in: DatasetUpdate, user: AuthenticatedUser
     ) -> Dataset:
         """
         Update a dataset. Resolves by ID internally.
         """
-        db_obj = self._get_or_raise(id)
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
 
         if obj_in.device_name is not None:
@@ -850,7 +830,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         """
         Delete a dataset with authorization.
         """
-        db_obj = self._get_or_raise(id)
+        db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
         self._reject_if_upstream(id)
         return self.delete_unchecked(id)

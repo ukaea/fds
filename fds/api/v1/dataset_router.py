@@ -38,7 +38,6 @@ from fds.models.distribution import (
 )
 from fds.models.scope import CatalogueScope, DeviceScope
 from fds.models.source import SourceRead
-from fds.services.exceptions import ResourceNotFoundError
 
 router = APIRouter()
 
@@ -231,10 +230,7 @@ def read_dataset(
     Supports Content Negotiation:
     - Accept: application/ld+json -> Returns DCAT Metadata
     """
-    dataset = dataset_service.get(id)
-    if not dataset:
-        raise ResourceNotFoundError(f"Dataset {id} not found")
-    dataset_service.check_read_access(dataset, user)
+    dataset = dataset_service.get_readable_or_raise(id, user)
 
     return answer(
         json=lambda: dataset_service.to_read_model(

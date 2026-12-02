@@ -31,7 +31,6 @@ from fds.models.collection import (
 from fds.models.dataset import DatasetRead
 from fds.models.scope import CatalogueScope, DeviceScope
 from fds.services.available_properties import DEFAULT_MAX_VALUES
-from fds.services.exceptions import ResourceNotFoundError
 
 router = APIRouter()
 
@@ -166,10 +165,7 @@ def read_collection(
     Supports content negotiation:
     - ``Accept: application/ld+json`` → returns a ``dcat:Catalog`` JSON-LD document.
     """
-    collection = collection_service.get(id)
-    if not collection:
-        raise ResourceNotFoundError(f"Collection {id} not found")
-    collection_service.check_read_access(collection, user)
+    collection = collection_service.get_readable_or_raise(id, user)
 
     return answer(
         json=lambda: collection_service.to_read_model(

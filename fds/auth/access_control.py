@@ -319,14 +319,15 @@ def check_policy_update(
     validate_allowed_idps(changes.get("allowed_idps", record.allowed_idps))
 
 
-def check_read(
-    obj: Policied,
-    session: Session,
-    user: AuthenticatedUser,
-    tier: ReadTier = ReadTier.READ,
-) -> None:
-    """Enforce read access to ``obj``, and record it when it is restricted."""
-    check_read_with_policy(obj, get_effective_policy(obj, session), user, tier)
+def check_read(obj: Policied, session: Session, user: AuthenticatedUser) -> None:
+    """Enforce read access to ``obj``, and record a read of it when it is restricted.
+
+    Resolving ``obj``'s policy loads the shot and device it inherits from, so
+    each call can cost two queries. To check many records, use ``readable_only``
+    in ``fds.services.visibility``, or ``read_page`` for a listing. Both resolve
+    every record's policy together.
+    """
+    check_read_with_policy(obj, get_effective_policy(obj, session), user, ReadTier.READ)
 
 
 def check_read_with_policy(
