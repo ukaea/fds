@@ -3,13 +3,12 @@ from collections.abc import Sequence
 from sqlmodel import Session, select
 
 from fds.auth.access_control import check_write
-from fds.models.dataset import Dataset
 from fds.models.distribution import Distribution, DistributionCreate, DistributionUpdate
 from fds.models.identity import AuthenticatedUser
 from fds.models.storage_options import derive_storage_options_type
 from fds.services.base_service import BaseService
 from fds.services.dataset_service import DatasetService
-from fds.services.exceptions import ConflictError, ResourceNotFoundError
+from fds.services.exceptions import ConflictError
 
 
 class DistributionService(
@@ -27,20 +26,14 @@ class DistributionService(
         router, so a caller cannot reach a restricted dataset's storage
         locations by going straight to the sub-resource.
         """
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-        DatasetService(self.session).check_read_access(dataset, user)
+        DatasetService(self.session).get_readable_or_raise(dataset_id, user)
         statement = select(Distribution).where(Distribution.dataset_id == dataset_id)
         return self.session.exec(statement).all()
 
     def create(
         self, dataset_id: int, obj_in: DistributionCreate, user: AuthenticatedUser
     ) -> Distribution:
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-
+        dataset = DatasetService(self.session).get_or_raise(dataset_id)
         check_write(dataset, self.session, user)
 
         # If this is being set as default, clear the existing default first
@@ -61,14 +54,8 @@ class DistributionService(
     def update(
         self, distribution_id: int, obj_in: DistributionUpdate, user: AuthenticatedUser
     ) -> Distribution:
-        db_obj = self.get(distribution_id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Distribution {distribution_id} not found")
-
-        dataset = self.session.get(Dataset, db_obj.dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {db_obj.dataset_id} not found")
-
+        db_obj = self.get_or_raise(distribution_id)
+        dataset = DatasetService(self.session).get_or_raise(db_obj.dataset_id)
         check_write(dataset, self.session, user)
 
         # If promoting this distribution to default, demote the current default first
@@ -78,14 +65,8 @@ class DistributionService(
         return self.update_unchecked(db_obj=db_obj, obj_in=obj_in)
 
     def delete(self, distribution_id: int, user: AuthenticatedUser) -> bool:
-        db_obj = self.get(distribution_id)
-        if not db_obj:
-            raise ResourceNotFoundError(f"Distribution {distribution_id} not found")
-
-        dataset = self.session.get(Dataset, db_obj.dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {db_obj.dataset_id} not found")
-
+        db_obj = self.get_or_raise(distribution_id)
+        dataset = DatasetService(self.session).get_or_raise(db_obj.dataset_id)
         check_write(dataset, self.session, user)
 
         if db_obj.default_distribution:

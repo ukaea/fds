@@ -11,7 +11,6 @@ from fds.api.deps import (
     SourceServiceDep,
 )
 from fds.api.negotiation import JSONLDResponse
-from fds.services.exceptions import ResourceNotFoundError
 from fds.services.identifiers import (
     ACTIVITY,
     CATALOG,
@@ -62,10 +61,7 @@ def resolve_dataset(
     user: CurrentUserDep,
     base: BaseURLDep,
 ) -> JSONLDResponse:
-    dataset = dataset_service.get(id)
-    if not dataset:
-        raise ResourceNotFoundError(f"Dataset {id} not found")
-    dataset_service.check_read_access(dataset, user)
+    dataset = dataset_service.get_readable_or_raise(id, user)
     return JSONLDResponse(dataset_service.to_dcat(dataset, base))
 
 
@@ -76,10 +72,7 @@ def resolve_collection(
     user: CurrentUserDep,
     base: BaseURLDep,
 ) -> JSONLDResponse:
-    collection = collection_service.get(id)
-    if not collection:
-        raise ResourceNotFoundError(f"Collection {id} not found")
-    collection_service.check_read_access(collection, user)
+    collection = collection_service.get_readable_or_raise(id, user)
     return JSONLDResponse(collection_service.to_dcat(collection, base, user))
 
 

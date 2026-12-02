@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from sqlmodel import Session, col, or_, select
 
-from fds.auth.access_control import check_activity_write, check_read
+from fds.auth.access_control import check_activity_write
 from fds.auth.permissions import check_is_admin
 from fds.core.context import ReadTier, record_restricted_access
 from fds.models.activity import (
@@ -26,6 +26,7 @@ from fds.services.dataset_service import DatasetService
 from fds.services.exceptions import FDSValidationError, ResourceNotFoundError
 from fds.services.jsonld import map_activity_to_dcat
 from fds.services.source_service import (
+    SourceService,
     readable_activity_sources,
     readable_source_ids,
 )
@@ -54,9 +55,9 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
 
         # Validate every reference up front so a bad id leaves nothing behind.
         if obj_in.source_id is not None:
-            self._require_source(obj_in.source_id, user)
+            SourceService(self.session).get_readable_or_raise(obj_in.source_id, user)
         for dataset_id in obj_in.inputs:
-            self._require_dataset(dataset_id, user)
+            DatasetService(self.session).get_readable_or_raise(dataset_id, user)
         for source_id in obj_in.instruments:
             self._require_instrument(source_id, user)
         for agent in obj_in.agents:
@@ -124,12 +125,6 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         outputs = readable_only(self.session, activity.datasets, user)
         return sorted(dataset.id for dataset in outputs if dataset.id is not None)
 
-    def _require_activity(self, activity_id: int) -> Activity:
-        activity = self.get(activity_id)
-        if not activity:
-            raise ResourceNotFoundError(f"Activity {activity_id} not found")
-        return activity
-
     def get_readable_or_raise(
         self, activity_id: int, user: AuthenticatedUser
     ) -> Activity:
@@ -141,7 +136,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         restricted records allow is recorded in the audit trail as a restricted
         read of the Activity.
         """
-        activity = self._require_activity(activity_id)
+        activity = self.get_or_raise(activity_id)
         levels = readable_access_levels(
             self.session,
             Dataset,
@@ -183,24 +178,11 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
             read.source_id = None
         return read
 
-    # Naming a Dataset or Source in an Activity needs read access to it.
-
-    def _require_dataset(self, dataset_id: int, user: AuthenticatedUser) -> Dataset:
-        dataset = self.session.get(Dataset, dataset_id)
-        if not dataset:
-            raise ResourceNotFoundError(f"Dataset {dataset_id} not found")
-        check_read(dataset, self.session, user)
-        return dataset
-
-    def _require_source(self, source_id: int, user: AuthenticatedUser) -> Source:
-        source = self.session.get(Source, source_id)
-        if not source:
-            raise ResourceNotFoundError(f"Source {source_id} not found")
-        check_read(source, self.session, user)
-        return source
+    # Naming a Source as an Activity's instrument or agent needs read access to
+    # it, and a Source of the right kind.
 
     def _require_instrument(self, source_id: int, user: AuthenticatedUser) -> Source:
-        source = self._require_source(source_id, user)
+        source = SourceService(self.session).get_readable_or_raise(source_id, user)
         if source.kind != SourceKind.INSTRUMENT:
             raise FDSValidationError(
                 f"Source {source_id} is kind '{source.kind.value}', not 'instrument'"
@@ -208,7 +190,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         return source
 
     def _require_agent(self, source_id: int, user: AuthenticatedUser) -> Source:
-        source = self._require_source(source_id, user)
+        source = SourceService(self.session).get_readable_or_raise(source_id, user)
         if source.kind == SourceKind.INSTRUMENT:
             raise FDSValidationError(
                 f"Source {source_id} is an instrument, which is an entity, not an agent"
@@ -293,9 +275,9 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         association list, so it is refused while a delegation still names it.
         """
         check_activity_write(self.session, user, id)
-        db_obj = self._require_activity(id)
+        db_obj = self.get_or_raise(id)
         if obj_in.source_id is not None:
-            self._require_source(obj_in.source_id, user)
+            SourceService(self.session).get_readable_or_raise(obj_in.source_id, user)
         if (
             obj_in.source_id is not None
             and db_obj.source_id is not None
@@ -308,7 +290,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
     def delete(self, id: int, user: AuthenticatedUser) -> bool:
         """Delete an Activity. Requires write access to its outputs and bundles."""
         check_activity_write(self.session, user, id)
-        self._require_activity(id)
+        self.get_or_raise(id)
         return self.delete_unchecked(id)
 
     def add_input(
@@ -317,8 +299,8 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         """Add an input dataset the Activity used. Idempotent. Requires write
         access to the Activity and read access to the dataset."""
         check_activity_write(self.session, user, activity_id)
-        self._require_activity(activity_id)
-        self._require_dataset(dataset_id, user)
+        self.get_or_raise(activity_id)
+        DatasetService(self.session).get_readable_or_raise(dataset_id, user)
 
         existing = self.session.get(ActivityInput, (activity_id, dataset_id))
         if existing:
@@ -371,7 +353,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         the Source.
         """
         check_activity_write(self.session, user, activity_id)
-        self._require_activity(activity_id)
+        self.get_or_raise(activity_id)
         self._require_instrument(source_id, user)
 
         existing = self.session.get(ActivityInstrument, (activity_id, source_id))
@@ -431,7 +413,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         to the Source.
         """
         check_activity_write(self.session, user, activity_id)
-        activity = self._require_activity(activity_id)
+        activity = self.get_or_raise(activity_id)
         self._require_agent(source_id, user)
         self._require_distinct_from_executor(source_id, activity.source_id)
 
@@ -501,7 +483,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         differ. Idempotent. Requires write access to the Activity.
         """
         check_activity_write(self.session, user, activity_id)
-        activity = self._require_activity(activity_id)
+        activity = self.get_or_raise(activity_id)
         self._require_delegatable(
             subordinate_source_id,
             responsible_source_id,
