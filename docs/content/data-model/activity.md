@@ -77,10 +77,10 @@ A single request can declare the whole Activity: what it consumed, what it used,
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    activity = httpx.post(
+    activity = httpx2.post(
         f"{API}/activities/",
         headers=headers,
         json={

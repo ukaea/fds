@@ -42,10 +42,10 @@ for `TOKEN`):
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.post(
+    httpx2.post(
         f"{API}/devices/",
         headers=headers,
         json={

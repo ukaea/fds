@@ -39,10 +39,10 @@ To correct dataset 13's description and add its licence:
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.patch(
+    httpx2.patch(
         f"{API}/datasets/13",
         headers=headers,
         json={

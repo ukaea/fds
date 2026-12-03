@@ -74,10 +74,10 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    col = httpx.post(
+    col = httpx2.post(
         f"{API}/devices/mast/shots/30421/collections",
         headers=headers,
         json={

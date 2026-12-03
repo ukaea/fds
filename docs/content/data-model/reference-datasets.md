@@ -57,10 +57,10 @@ A version is an ordinary `Device`-level `Dataset` (no shot) that provides the ro
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.post(
+    httpx2.post(
         f"{API}/devices/mast/datasets",
         headers=headers,
         json={
@@ -117,10 +117,10 @@ A signal that lists the role in `geometry_references` resolves it with `?include
     geometry = signal["geometry"]  # shot 30421 → thomson_positions_v2
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    signal = httpx.get(
+    signal = httpx2.get(
         f"{API}/devices/mast/shots/30421/datasets",
         params={
             "name": "thomson_scattering",
@@ -192,10 +192,10 @@ Each stage is its own `Device`-level dataset. Here, stage 1 of a two-step Thomso
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.post(
+    httpx2.post(
         f"{API}/devices/mast/datasets",
         headers=headers,
         json={
