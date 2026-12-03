@@ -128,10 +128,10 @@ same call:
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.post(
+    httpx2.post(
         f"{API}/devices/mast/shots/30421/datasets",
         headers=headers,
         json={

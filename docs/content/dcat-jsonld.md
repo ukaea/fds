@@ -314,10 +314,10 @@ document holds, members and Activity included.
       "$API/devices/mast/shots/30421/datasets?activity_type=simulation"
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    page = httpx.get(
+    page = httpx2.get(
         f"{API}/devices/mast/shots/30421/datasets",
         params={"activity_type": "simulation"},
         headers={"Accept": "application/ld+json"},
@@ -346,10 +346,10 @@ This document does not list the shot's datasets, because there can be any number
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    doc = httpx.get(
+    doc = httpx2.get(
         f"{API}/devices/mast/shots/30421",
         headers={"Accept": "application/ld+json"},
     ).json()
@@ -453,10 +453,10 @@ Requesting a collection endpoint with `Accept: application/ld+json` returns the 
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    catalog = httpx.get(
+    catalog = httpx2.get(
         f"{API}/collections/{collection_id}",
         headers={"Accept": "application/ld+json"},
     ).json()
@@ -494,10 +494,10 @@ dataset was derived from.
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    doc = httpx.get(
+    doc = httpx2.get(
         f"{API}/datasets/{dataset_id}",
         headers={"Accept": "application/ld+json"},
     ).json()

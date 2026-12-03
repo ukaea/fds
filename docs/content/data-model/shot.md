@@ -41,10 +41,10 @@ Shots are created under their parent device:
     ).raise_for_status()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    httpx.post(
+    httpx2.post(
         f"{API}/devices/mast/shots",
         headers=headers,
         json={"id": "30421", "device_name": "mast", "access_level": "public"},

@@ -122,12 +122,12 @@ sign your own as described below):
     headers = {"Authorization": f"Bearer {TOKEN}"}
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    import httpx
+    import httpx2
 
-    resp = httpx.post(
+    resp = httpx2.post(
         "http://localhost:8080/realms/fds/protocol/openid-connect/token",
         data={
             "client_id": "fds-ui",
@@ -302,10 +302,10 @@ inline under `storage_options`:
     # meta["storage_options"] holds short-lived, scoped credentials
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    meta = httpx.get(
+    meta = httpx2.get(
         f"{API}/devices/mastu/shots/50000/datasets",
         headers=headers,
         params={"name": "thomson-raw", "include_storage_options": True},

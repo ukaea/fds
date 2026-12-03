@@ -53,10 +53,10 @@ Register it once; reuse it across every Activity:
     ).json()
     ```
 
-=== "Python (httpx)"
+=== "Python (httpx2)"
 
     ```python
-    source = httpx.post(
+    source = httpx2.post(
         f"{API}/sources/",
         headers=headers,
         json={
