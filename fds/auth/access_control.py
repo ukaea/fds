@@ -206,10 +206,8 @@ def holds_read_roles(user: AuthenticatedUser, policy: EffectivePolicy) -> bool:
     return holds_any(user, policy.read_roles) or holds_any(user, policy.write_roles)
 
 
-def read_denial(
-    kind: type[Policied], policy: EffectivePolicy, user: AuthenticatedUser
-) -> str | None:
-    """Why ``user`` may not read a ``kind`` record's metadata, or ``None`` if they may.
+def read_denial(policy: EffectivePolicy, user: AuthenticatedUser) -> str | None:
+    """Why ``user`` may not read the metadata of a record under ``policy``, or ``None``.
 
     Credentials for the record's data are decided separately, at vending.
     """
@@ -222,8 +220,6 @@ def read_denial(
     if not issuer_allowed(user, policy):
         return ISSUER_REFUSAL
     if holds_read_roles(user, policy):
-        return None
-    if policy.read_roles is None and kind in (Device, Shot):
         return None
     return str(role_refusal([*(policy.read_roles or []), *(policy.write_roles or [])]))
 
@@ -341,7 +337,7 @@ def check_read_with_policy(
     Resolving a list's policies together and checking each record with this is
     how a list avoids a policy lookup per record.
     """
-    denial = read_denial(type(obj), policy, user)
+    denial = read_denial(policy, user)
     if denial:
         raise ForbiddenError(denial)
     record_restricted_read(obj, policy.access_level, tier)

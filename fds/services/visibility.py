@@ -301,7 +301,7 @@ def _readable(
     readable = []
     for combination in combinations:
         policy = _policy(combination, device_policies)
-        if read_denial(model, policy, user) is None:
+        if read_denial(policy, user) is None:
             readable.append((_matching(columns, combination), policy))
     return readable
 

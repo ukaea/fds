@@ -41,8 +41,10 @@ A Device, Shot, Collection, Dataset or Source lists roles in two fields:
 | `read_roles` | Reading the record where its access level restricts it, and getting storage credentials for its embargoed and restricted data |
 | `write_roles` | Changing or deleting the record and creating records under it, and everything `read_roles` allows |
 
-Holding any one listed role is enough, and an empty list, `[]`, lets in anyone signed in. A record
-that sets no list uses its parent's, as with `access_level`:
+Holding any one listed role is enough. An empty list, `[]`, lets in anyone signed in: anyone with
+a token from one of FDS's trusted issuers, which may be anyone at all (see
+[Who counts as signed in](#who-counts-as-signed-in)). A record that sets no list uses its
+parent's, as with `access_level`:
 
 ```
 Device MAST    read_roles: [mast-read]  write_roles: [mast-write]
@@ -51,10 +53,9 @@ Device MAST    read_roles: [mast-read]  write_roles: [mast-write]
     └── Dataset efit     read_roles: [mast-read, jet-collab]  (MAST's write_roles)
 ```
 
-With no list anywhere up the chain, only `fds-admin` gets in. A restricted Device or Shot that
-lists no `read_roles` is the exception: anyone signed in may read it. Devices, and Sources,
-Collections and Datasets on no device, have no parent, so `fds-admin` creates them, and can then
-hand one over by setting its `write_roles`.
+With no list anywhere up the chain, only `fds-admin` gets in. Devices, and Sources, Collections
+and Datasets on no device, have no parent, so `fds-admin` creates them, and can then hand one over
+by setting its `write_roles`.
 
 A record's effective `allowed_idps`, when set, lets in only callers whose token comes from one of
 those issuers. It applies to a reader wherever the record's level restricts, and to a writer at any
@@ -232,6 +233,23 @@ FDS takes roles from the token's `roles` claim, and from its `scope` (or `scp`) 
 An issuer with no `allowed_roles` passes none through: its users are authenticated but hold no
 role. Trusting another organisation's identity provider therefore brings in none of its roles until
 you list the ones you accept. Listing `["*"]` for it would let it issue `fds-admin`.
+
+### Who counts as signed in
+
+FDS treats a caller as signed in when they send a token it accepts: signed by a trusted issuer,
+not expired, and issued for FDS (its `aud` claim matches `FDS_OIDC_AUDIENCE`). The issuer decides
+who gets such a token, not FDS: `allowed_roles` limits the roles an issuer's users bring, not who
+can sign in.
+
+So who "anyone signed in" covers depends on the issuer. If its administrators create every
+account, as in a Keycloak realm where nobody can register themselves, everyone signed in is
+someone they gave an account to. If anyone can log in to it, as with GitHub, Google, ORCID or a
+research federation, anyone at all can get a token FDS accepts, holding no role. Every one of them
+can read a restricted record whose `read_roles` is `[]`, and write a record whose `write_roles` is
+`[]`.
+
+To keep a restricted record to known people when you trust such an issuer, list roles on it, or
+name in `allowed_idps` the issuers whose users may reach it.
 
 ### Issuing tokens without an identity provider
 

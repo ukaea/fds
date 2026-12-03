@@ -196,6 +196,47 @@ def test_read_restricted_device_requires_auth(
     assert response.status_code == 401
 
 
+def test_read_restricted_device_without_read_roles_refuses_a_user_without_roles(
+    test_client: TestClient, session: Session, non_admin_user_token: dict[str, str]
+):
+    DeviceService(session).create(
+        DeviceCreate(
+            name="Closed", type="Tokamak", access_level=AccessLevel.RESTRICTED
+        ),
+        user=admin_user,
+    )
+
+    response = test_client.get("/v1/devices/Closed", headers=non_admin_user_token)
+    assert response.status_code == 403
+
+
+def test_read_devices_lists_restricted_ones_to_a_user_without_roles_only_with_empty_read_roles(
+    test_client: TestClient, session: Session, non_admin_user_token: dict[str, str]
+):
+    DeviceService(session).create(
+        DeviceCreate(
+            name="Closed", type="Tokamak", access_level=AccessLevel.RESTRICTED
+        ),
+        user=admin_user,
+    )
+    DeviceService(session).create(
+        DeviceCreate(
+            name="Open",
+            type="Tokamak",
+            access_level=AccessLevel.RESTRICTED,
+            read_roles=[],
+        ),
+        user=admin_user,
+    )
+
+    response = test_client.get("/v1/devices/", headers=non_admin_user_token)
+    assert response.status_code == 200
+
+    names = [device["name"] for device in response.json()]
+    assert "open" in names
+    assert "closed" not in names
+
+
 def test_read_devices_filters_restricted_for_anonymous(
     test_client: TestClient, session: Session
 ):
