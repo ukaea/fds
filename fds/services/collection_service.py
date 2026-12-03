@@ -13,11 +13,13 @@ from fds.auth.access_control import (
     check_create,
     check_policy_update,
     check_read,
+    check_read_with_policy,
     check_write,
     get_effective_policies,
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_sets_write_roles
+from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.activity import Activity, ActivityType
 from fds.models.available_properties import AvailableProperties
@@ -103,7 +105,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         Validates the issuer list, verifies the referenced Shot/Device
         exists, checks for name collisions within the scope, and enforces
         the write roles of the Shot or Device it goes on; a Global Collection
-        needs fds-admin. Naming an Activity needs write access to it.
+        needs fds-admin. Naming an Activity needs write access to it, and each
+        Dataset named in ``datasets`` needs read access.
         """
         # 0. Validate the issuer list before any DB work
         validate_allowed_idps(obj_in.allowed_idps)
@@ -149,7 +152,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             shot_id=obj_in.shot_id,
         )
         members = sorted(set(obj_in.datasets))
-        self._require_datasets(members)
+        self._require_readable_datasets(members, user)
 
         # 3. Persist the Collection, its replacements and its members together
         db_obj = Collection.model_validate(
@@ -266,19 +269,26 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
 
         return self.delete_unchecked(id)
 
-    def _require_datasets(self, dataset_ids: Sequence[int]) -> None:
+    def _require_readable_datasets(
+        self, dataset_ids: Sequence[int], user: AuthenticatedUser
+    ) -> None:
         """Raise ``ResourceNotFoundError`` naming any of ``dataset_ids`` that no
-        Dataset has. Checked in one query."""
+        Dataset has, then ``ForbiddenError`` if ``user`` may not read one of them.
+
+        The Datasets and their policies load together, not a query per Dataset.
+        """
         if not dataset_ids:
             return
-        found = set(
-            self.session.exec(
-                select(Dataset.id).where(col(Dataset.id).in_(dataset_ids))
-            ).all()
-        )
+        datasets = self.session.exec(
+            select(Dataset).where(col(Dataset.id).in_(dataset_ids))
+        ).all()
+        found = {dataset.id for dataset in datasets}
         missing = [dataset_id for dataset_id in dataset_ids if dataset_id not in found]
         if missing:
             raise ResourceNotFoundError(f"Datasets {missing} not found")
+        policies = get_effective_policies(datasets, self.session)
+        for dataset, policy in zip(datasets, policies, strict=True):
+            check_read_with_policy(dataset, policy, user, ReadTier.READ)
 
     def _require_device(self, device_name: str) -> None:
         name = normalise_device_name(device_name)
@@ -526,12 +536,12 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
     ) -> CollectionDataset:
         """Add a Dataset to a Collection as a member (``dcat:dataset``).
 
-        Enforces write authorization on the Collection's scope. Raises
-        ``ResourceNotFoundError`` if either the Collection or Dataset does not
-        exist, and ``ConflictError`` if the Dataset is already a member.
+        Needs read access to the Dataset and write access to the Collection.
+        Raises ``ResourceNotFoundError`` if either the Collection or Dataset does
+        not exist, and ``ConflictError`` if the Dataset is already a member.
         """
         collection = self.get_or_raise(collection_id)
-        DatasetService(self.session).get_or_raise(dataset_id)
+        DatasetService(self.session).get_readable_or_raise(dataset_id, user)
         check_write(collection, self.session, user)
 
         existing = self.session.get(CollectionDataset, (collection_id, dataset_id))
@@ -570,7 +580,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
     ) -> CollectionMember:
         """Nest a child Collection inside a parent Collection (``dcat:catalog``).
 
-        Enforces write authorization on the parent Collection's scope. Raises
+        Needs read access to the child and write access to the parent. Raises
         ``ResourceNotFoundError`` if either Collection does not exist,
         ``ConflictError`` if the child is already nested, and
         ``FDSValidationError`` if adding the child would create a cycle.
@@ -579,7 +589,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             raise FDSValidationError("A Collection cannot contain itself")
 
         parent = self.get_or_raise(parent_id)
-        self.get_or_raise(child_id)
+        self.get_readable_or_raise(child_id, user)
         check_write(parent, self.session, user)
 
         existing = self.session.get(CollectionMember, (parent_id, child_id))

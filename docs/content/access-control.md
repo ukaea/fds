@@ -80,6 +80,13 @@ where each Dataset goes. Creating one with no Datasets, or writing one that has 
 `fds-admin`. Naming an Activity in a Dataset's or Collection's `activity_id` needs write access to
 the Activity.
 
+### Collection members
+
+Adding a Dataset to a Collection, whether with the Collection when it is created or later, needs
+write access to the Collection and read access to the Dataset. Nesting a Collection in another
+needs write access to the parent and read access to the child. Removing a member needs only write
+access to the Collection, so its writers can still remove a member they can no longer read.
+
 ## Authentication
 
 FDS delegates identity to an external OIDC Identity Provider. Clients obtain a JWT via the standard OIDC flow and include it as a `Bearer` token:

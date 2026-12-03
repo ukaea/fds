@@ -228,8 +228,9 @@ class CollectionCreate(CollectionBase):
     datasets: list[int] = Field(
         default_factory=list,
         description=(
-            "The ids of the Datasets the Collection holds, added with it. More can "
-            "be added afterwards, one at a time."
+            "The ids of the Datasets the Collection holds, added with it. Adding a "
+            "Dataset needs read access to it. More can be added afterwards, one at a "
+            "time."
         ),
     )
 

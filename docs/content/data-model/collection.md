@@ -48,7 +48,7 @@ Collections support nesting (a Collection can contain other Collections) and a D
 
 Nest a child with `POST /collections/{parent_id}/collections/{child_id}`. Nesting returns 422 if it would create a cycle: a collection cannot contain itself, directly or through other collections. A child may belong to multiple parents as long as that does not create a cycle.
 
-Create a Collection with its member Datasets, listed by id in `datasets`. The Collection and its members are saved together: if any id names no Dataset, the request returns 404 and nothing is saved. Add a member later with a bodyless `POST /collections/{id}/datasets/{dataset_id}`, and remove one with `DELETE` on the same path.
+Create a Collection with its member Datasets, listed by id in `datasets`. The Collection and its members are saved together: if an id names no Dataset the request returns 404, if you may not read one of them it returns 403, and either way nothing is saved. Add a member later with a bodyless `POST /collections/{id}/datasets/{dataset_id}`, and remove one with `DELETE` on the same path.
 
 === "curl"
 
