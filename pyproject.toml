@@ -32,7 +32,7 @@ dependencies = [
     "opentelemetry-api>=1.45.2",
     "pyld>=3.3.0",
     "httpx2>=2.16.2",
-    "fastmcp>=4.2.4",
+    "fastmcp>=4.2.6",
 ]
 
 [project.urls]
@@ -43,7 +43,7 @@ Issues = "https://github.com/ukaea/fds/issues"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.44.9",
+    "boto3>=1.44.14",
 ]
 gcs = [
     "google-auth>=2.63.1",
