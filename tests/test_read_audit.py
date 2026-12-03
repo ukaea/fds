@@ -5,19 +5,12 @@ from fds.models.dataset import DatasetCreate
 from fds.models.device import DeviceCreate
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
+from fds.models.scientific_metadata import ScientificProperty
 from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
 from fds.services.device_service import DeviceService
 from fds.services.shot_service import ShotService
-
-
-def request_line(lines: list[dict]) -> dict:
-    (line,) = [
-        entry
-        for entry in lines
-        if entry.get("logger") == "fds.audit" and entry["event"] == "request"
-    ]
-    return line
+from tests.conftest import request_line
 
 
 @pytest.fixture
@@ -141,6 +134,66 @@ class TestShots:
     def test_listing_is_recorded(self, test_client, admin_user_token, log_lines):
         response = test_client.get("/v1/devices/mast/shots", headers=admin_user_token)
         assert response.status_code == 200
+
+        line = request_line(log_lines())
+        assert line["restricted_listed"] == {"shot": ["mast/30421"]}
+
+    def test_property_summary_counts_the_restricted_shots(
+        self, test_client, admin_user_token, log_lines
+    ):
+        response = test_client.get(
+            "/v1/devices/mast/shots/properties", headers=admin_user_token
+        )
+        assert response.status_code == 200
+
+        line = request_line(log_lines())
+        assert line["restricted_summarised"] == {"shot": 1}
+        assert "restricted_listed" not in line
+
+    def test_property_summary_counts_nothing_the_caller_may_not_read(
+        self, test_client, log_lines
+    ):
+        response = test_client.get("/v1/devices/mast/shots/properties")
+        assert response.status_code == 200
+
+        assert "restricted_summarised" not in request_line(log_lines())
+
+
+class TestShotPropertyFilter:
+    """A dataset listing filtered on its shots' metadata shows which shots matched."""
+
+    @pytest.fixture(autouse=True)
+    def dataset(self, session: Session, admin_user: AuthenticatedUser):
+        DeviceService(session).create(
+            DeviceCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
+        )
+        ShotService(session).create(
+            ShotCreate(
+                id="30421",
+                device_name="mast",
+                access_level=AccessLevel.RESTRICTED,
+                scientific_metadata=[ScientificProperty(name="elm", value=True)],
+            ),
+            admin_user,
+        )
+        DatasetService(session).create(
+            DatasetCreate(
+                name="ip",
+                shot_id="30421",
+                device_name="mast",
+                access_level=AccessLevel.PUBLIC,
+            ),
+            admin_user,
+        )
+
+    def test_restricted_shot_that_matched_is_recorded(
+        self, test_client, admin_user_token, log_lines
+    ):
+        response = test_client.get(
+            "/v1/datasets?shot_property=elm", headers=admin_user_token
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == 1
 
         line = request_line(log_lines())
         assert line["restricted_listed"] == {"shot": ["mast/30421"]}

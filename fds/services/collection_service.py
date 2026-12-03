@@ -75,8 +75,8 @@ from fds.services.source_service import (
 from fds.services.visibility import (
     read_page,
     read_pages_by_group,
-    readable_clause,
     readable_only,
+    summarised_clause,
 )
 
 logger = structlog.get_logger(__name__)
@@ -433,7 +433,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             user=user,
         )
         where.append(
-            readable_clause(
+            summarised_clause(
                 self.session, Collection, user, select(Collection).where(*where)
             )
         )

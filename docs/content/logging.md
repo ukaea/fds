@@ -39,6 +39,7 @@ says how the request showed it:
 | --- | --- | --- |
 | `restricted_read` | fetched the record on its own | `GET /v1/datasets/31` |
 | `restricted_listed` | returned the record in a listing or search | `GET /v1/datasets` |
+| `restricted_summarised` | counted the record in a property summary | `GET /v1/devices/mast/shots/properties` |
 
 FDS does not name public or embargoed records in these fields. Anyone can see their metadata, so
 seeing it needs no permission.
@@ -125,6 +126,13 @@ A request, naming the restricted records it showed:
 
 Each `restricted_` field groups records by type and names them by id: `"dataset": [31]`. A shot
 has no id of its own, so FDS names it by device and shot number: `"shot": ["mast/30420"]`.
+
+A property summary returns no records, so `restricted_summarised` gives a count per type instead:
+`"restricted_summarised": {"shot": 1520}`.
+
+A dataset listing filtered with `shot_property` picks datasets by their shots' metadata. Its
+`restricted_listed` names the restricted shots of the datasets it returns, as well as the
+datasets.
 
 `duration_ms` is how long FDS took to answer, in milliseconds, from receiving the request until it
 handed the last of the response to the web server. `db_queries` is how many database queries the

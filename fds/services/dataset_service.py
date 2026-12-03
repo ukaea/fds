@@ -22,7 +22,9 @@ from fds.auth.access_control import (
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_sets_write_roles
+from fds.core.audit import record_restricted_read
 from fds.core.config import AzureStorageProvider, S3StorageProvider, config
+from fds.core.context import ReadTier
 from fds.core.naming import normalise_device_name
 from fds.models.activity import (
     Activity,
@@ -282,7 +284,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         if name is not None:
             statement = statement.where(col(Dataset.name) == name)
         statement = self._apply_shot_properties(statement, shot_properties, user)
-        return read_page(
+        page = read_page(
             self.session,
             Dataset,
             statement.order_by(col(Dataset.id)),
@@ -290,6 +292,9 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             offset=offset,
             limit=limit,
         )
+        if shot_properties:
+            self._record_matched_shots(page)
+        return page
 
     def _apply_shot_properties(
         self,
@@ -317,6 +322,20 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             *matching,
             readable_clause(self.session, Shot, user, select(Shot).where(*matching)),
         )
+
+    def _record_matched_shots(self, datasets: Sequence[Dataset]) -> None:
+        """Record in the audit trail, as listed, the restricted shots of
+        ``datasets``. A ``shot_property`` filter chose each one by its shot's
+        metadata, so the listing shows that each of those shots matched."""
+        keys = list({(d.device_name, d.shot_id) for d in datasets if d.shot_id})
+        if not keys:
+            return
+        shots = self.session.exec(
+            select(Shot).where(tuple_(col(Shot.device_name), col(Shot.id)).in_(keys))
+        ).all()
+        policies = get_effective_policies(shots, self.session)
+        for shot, policy in zip(shots, policies, strict=True):
+            record_restricted_read(shot, policy.access_level, ReadTier.LISTED)
 
     def get_readable_or_raise(
         self, dataset_id: int, user: AuthenticatedUser

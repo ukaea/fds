@@ -257,6 +257,16 @@ def log_lines(monkeypatch):
     setup_logging()
 
 
+def request_line(lines: list[dict]) -> dict:
+    """The audit trail's one line for the request, among ``lines``."""
+    (line,) = [
+        entry
+        for entry in lines
+        if entry.get("logger") == "fds.audit" and entry["event"] == "request"
+    ]
+    return line
+
+
 def resource(document: dict) -> dict:
     """The resource node of a served JSON-LD document, without FDS's record of it."""
     return next(
