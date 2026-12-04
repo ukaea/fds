@@ -5,14 +5,14 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
 from fds.models.distribution import DistributionCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.distribution_service import DistributionService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 
 
@@ -21,8 +21,8 @@ def restricted_dataset_id_fixture(
     session: Session, admin_user: AuthenticatedUser
 ) -> int:
     """A RESTRICTED dataset carrying an activity, a source and a distribution."""
-    DeviceService(session).create(
-        DeviceCreate(name="sub-device", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="sub-facility", type="Tokamak"), user=admin_user
     )
     source = SourceService(session).create(
         SourceCreate(
@@ -44,7 +44,7 @@ def restricted_dataset_id_fixture(
         DatasetCreate(
             name="secret",
             level=1,
-            device_name="sub-device",
+            facility_name="sub-facility",
             access_level=AccessLevel.RESTRICTED,
             activity_id=activity.id,
         ),

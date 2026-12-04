@@ -20,7 +20,7 @@ def route_template(scope: Scope) -> str | None:
     """The matched route's path with its parameters as ``{name}`` placeholders.
 
     Since FastAPI 0.122 a router included with a prefix keeps its own paths, so
-    ``scope["route"].path`` is only the tail (``/{shot}/datasets/{name}``) and
+    ``scope["route"].path`` is only the tail (``/{experiment}/datasets/{name}``) and
     nothing in the scope carries the prefixes above it. The tail is exact, so it
     is used as-is; the prefix is the leading part of the concrete path with the
     remaining parameters substituted back in, segment by segment.
@@ -41,7 +41,7 @@ def route_template(scope: Scope) -> str | None:
     # Parameters the tail already names are accounted for; the rest belong to
     # the prefix. In a REST path a value follows the literal that names its
     # collection, so walking right to left and taking the last unclaimed match
-    # keeps a value that also appears as a literal (a device called "devices")
+    # keeps a value that also appears as a literal (a facility called "facilities")
     # from being rewritten in the wrong place.
     in_tail = {seg[1:-1] for seg in tail_segments if seg[:1] == "{" and seg[-1:] == "}"}
     for name, value in reversed(list(params.items())):

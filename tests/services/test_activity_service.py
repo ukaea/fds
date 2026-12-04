@@ -11,25 +11,25 @@ from fds.models.activity import (
     AgentRole,
 )
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
-from fds.models.shot import ShotCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import FDSValidationError, ResourceNotFoundError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 
 
-@pytest.fixture(name="device_service")
-def device_service_fixture(session: Session) -> DeviceService:
-    return DeviceService(session)
+@pytest.fixture(name="facility_service")
+def facility_service_fixture(session: Session) -> FacilityService:
+    return FacilityService(session)
 
 
-@pytest.fixture(name="shot_service")
-def shot_service_fixture(session: Session) -> ShotService:
-    return ShotService(session)
+@pytest.fixture(name="experiment_service")
+def experiment_service_fixture(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 @pytest.fixture(name="dataset_service")
@@ -49,25 +49,26 @@ def activity_service_fixture(session: Session) -> ActivityService:
 
 @pytest.fixture(name="setup_data")
 def setup_data_fixture(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     source_service: SourceService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="shot-1", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-1", facility_name="Test Facility"),
+        user=admin_user,
     )
     dataset = dataset_service.create(
         DatasetCreate(
             name="Data 1",
             level=1,
             url="url1",
-            shot_id=shot.id,
-            device_name="Test Device",
+            experiment_id=experiment.id,
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -77,7 +78,7 @@ def setup_data_fixture(
     source2 = source_service.create(
         SourceCreate(name="Source 2", kind=SourceKind.SOFTWARE), user=admin_user
     )
-    return shot, dataset, source1, source2
+    return experiment, dataset, source1, source2
 
 
 def test_create_activity(
@@ -206,17 +207,17 @@ def test_get_for_source(
 def test_multiple_datasets_share_activity(
     activity_service: ActivityService,
     dataset_service: DatasetService,
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     source_service: SourceService,
     admin_user: AuthenticatedUser,
 ):
     """A single Activity can be referenced by multiple Datasets."""
-    device_service.create(
-        DeviceCreate(name="shared-device", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="shared-facility", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="s1", device_name="shared-device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="s1", facility_name="shared-facility"), user=admin_user
     )
     source = source_service.create(
         SourceCreate(name="pipeline", kind=SourceKind.SOFTWARE), user=admin_user
@@ -232,8 +233,8 @@ def test_multiple_datasets_share_activity(
             name="ds1",
             level=0,
             url="s3://a",
-            shot_id=shot.id,
-            device_name="shared-device",
+            experiment_id=experiment.id,
+            facility_name="shared-facility",
             activity_id=activity.id,
         ),
         user=admin_user,
@@ -243,8 +244,8 @@ def test_multiple_datasets_share_activity(
             name="ds2",
             level=0,
             url="s3://b",
-            shot_id=shot.id,
-            device_name="shared-device",
+            experiment_id=experiment.id,
+            facility_name="shared-facility",
             activity_id=activity.id,
         ),
         user=admin_user,

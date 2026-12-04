@@ -9,7 +9,7 @@ import { Source } from '@/lib/types';
 
 // Sources grouped by what they are, since that is what a reader is looking for:
 // the codes that produced simulations and analyses, or the instruments that
-// measured. Whether a source is tied to a device is shown on its card.
+// measured. Whether a source is tied to a facility is shown on its card.
 const GROUPS: { key: Group; title: string; icon: typeof Cpu; empty: string }[] = [
   { key: 'software', title: 'Codes', icon: Cpu, empty: 'No codes match.' },
   { key: 'instrument', title: 'Instruments', icon: Gauge, empty: 'No instruments match.' },
@@ -171,7 +171,7 @@ function SourceCard({ source }: { source: Source }) {
 
       <div className="flex items-center justify-between mt-4">
         <span className="text-xs px-2.5 py-1 rounded-full border font-medium text-foreground bg-muted border-border">
-          {source.device_name ?? 'Global'}
+          {source.facility_name ?? 'Global'}
         </span>
         <div className="flex items-center text-xs text-muted-foreground group-hover:text-primary transition-colors font-medium">
           View Details <ChevronRight className="w-3.5 h-3.5 ml-1 group-hover:translate-x-0.5 transition-transform" />

@@ -11,11 +11,11 @@ from fds.models.identity import AuthenticatedUser
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.distribution_service import DistributionService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.federation_service import FederationService
 from fds.services.file_access_service import FileAccessService
-from fds.services.shot_service import ShotService
 from fds.services.source_service import SourceService
 
 DEFAULT_PAGE_SIZE = 100
@@ -26,12 +26,12 @@ def get_file_access_service(session: SessionDep) -> FileAccessService:
     return FileAccessService(session)
 
 
-def get_device_service(session: SessionDep) -> DeviceService:
-    return DeviceService(session)
+def get_facility_service(session: SessionDep) -> FacilityService:
+    return FacilityService(session)
 
 
-def get_shot_service(session: SessionDep) -> ShotService:
-    return ShotService(session)
+def get_experiment_service(session: SessionDep) -> ExperimentService:
+    return ExperimentService(session)
 
 
 def get_source_service(session: SessionDep) -> SourceService:
@@ -60,8 +60,8 @@ def get_federation_service() -> FederationService:
 
 
 FileAccessServiceDep = Annotated[FileAccessService, Depends(get_file_access_service)]
-DeviceServiceDep = Annotated[DeviceService, Depends(get_device_service)]
-ShotServiceDep = Annotated[ShotService, Depends(get_shot_service)]
+FacilityServiceDep = Annotated[FacilityService, Depends(get_facility_service)]
+ExperimentServiceDep = Annotated[ExperimentService, Depends(get_experiment_service)]
 SourceServiceDep = Annotated[SourceService, Depends(get_source_service)]
 CollectionServiceDep = Annotated[CollectionService, Depends(get_collection_service)]
 DatasetServiceDep = Annotated[DatasetService, Depends(get_dataset_service)]

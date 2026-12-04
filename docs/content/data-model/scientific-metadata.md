@@ -1,6 +1,6 @@
 # Scientific Metadata
 
-Shots, Datasets and Collections all carry `scientific_metadata`: a list of claims about what the record is or contains. The vocabulary is open, so you choose the names and values, and FDS records what you assert without inferring anything you did not.
+Experiments, Datasets and Collections all carry `scientific_metadata`: a list of claims about what the record is or contains. The vocabulary is open, so you choose the names and values, and FDS records what you assert without inferring anything you did not.
 
 ```json
 {
@@ -30,7 +30,7 @@ A property can also be a **group** that holds other properties instead of a valu
 ```json
 {"name": "campaign",           "value": "M9",     "kind": "term"}
 {"name": "plasma_current_max", "value": 550630.7, "kind": "quantity", "unit": "A"}
-{"name": "postshot_comment",   "value": "Good shot, lost vertical control at 0.4 s",
+{"name": "postshot_comment",   "value": "Good experiment, lost vertical control at 0.4 s",
  "kind": "text"}
 ```
 

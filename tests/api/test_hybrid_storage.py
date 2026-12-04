@@ -1,21 +1,23 @@
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from fds.models.device import Device
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from tests.conftest import resource
 
 
 def test_hybrid_storage_fields(
     test_client: TestClient, session: Session, admin_user_token: dict[str, str]
 ):
-    # 1. Create Context (Device & Shot)
-    device = Device(name="test-device-hybrid", description="Hybrid Storage Test Device")
-    session.add(device)
+    # 1. Create Context (Facility & Experiment)
+    facility = Facility(
+        name="test-facility-hybrid", description="Hybrid Storage Test Facility"
+    )
+    session.add(facility)
     session.commit()
 
-    shot = Shot(id="1001", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="1001", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     # 2. Create Dataset with Hybrid Storage fields
@@ -23,8 +25,8 @@ def test_hybrid_storage_fields(
         "name": "hybrid_dataset",
         "level": 1,
         "url": "s3://bucket/hybrid",
-        "device_name": device.name,
-        "shot_id": shot.id,
+        "facility_name": facility.name,
+        "experiment_id": experiment.id,
         "media_type": "application/vnd.icechunk+zarr",
         "format": "icechunk",
         "title": "Hybrid Storage Dataset",
@@ -33,7 +35,7 @@ def test_hybrid_storage_fields(
     # We use the API to create it to ensure the Pydantic model accepts the fields
     # Note: We must use the admin_user_token to be authorized
     response = test_client.post(
-        f"/v1/devices/{device.name}/shots/{shot.id}/datasets/",
+        f"/v1/facilities/{facility.name}/experiments/{experiment.id}/datasets/",
         json=dataset_data,
         headers=admin_user_token,
     )

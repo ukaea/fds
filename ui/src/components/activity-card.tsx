@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Database, Layers } from 'lucide-react';
 import { Collection } from '@/lib/types';
-import { useDeviceLabel } from '@/lib/use-device-label';
+import { useExperimentLabel, useFacilityLabel } from '@/lib/use-facility-label';
 import { PropertyBadges } from '@/components/properties';
 import { ActivityBadge } from '@/components/activity-label';
 
@@ -18,18 +18,19 @@ export function memberCount(count: number, noun: string): string {
 }
 
 /**
- * Where a collection sits, in words: on a shot, on a device as a whole, or on
- * neither. An Activity that modelled no shot, such as a predictive scenario, is a
- * device-level collection, and saying so is how a reader tells it from a
+ * Where a collection sits, in words: on an experiment, on a facility as a whole, or on
+ * neither. An Activity that modelled no experiment, such as a predictive scenario, is a
+ * facility-level collection, and saying so is how a reader tells it from a
  * reconstruction of a real discharge.
  */
 export function CollectionPlace({ collection }: { collection: Collection }) {
-  const deviceLabel = useDeviceLabel(collection.device_name ?? undefined);
-  if (!collection.device_name) return <span className={BADGE}>not tied to a device</span>;
+  const facilityLabel = useFacilityLabel(collection.facility_name ?? undefined);
+  const experimentLabel = useExperimentLabel(collection.facility_name ?? undefined);
+  if (!collection.facility_name) return <span className={BADGE}>not tied to a facility</span>;
   return (
     <span className={BADGE}>
-      {deviceLabel}
-      {collection.shot_id ? ` · shot ${collection.shot_id}` : ' · no shot'}
+      {facilityLabel}
+      {collection.experiment_id ? ` · ${experimentLabel} ${collection.experiment_id}` : ` · no ${experimentLabel}`}
     </span>
   );
 }

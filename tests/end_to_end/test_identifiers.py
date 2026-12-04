@@ -25,7 +25,7 @@ pytestmark = pytest.mark.end_to_end
 def about(document: dict[str, Any]) -> dict[str, Any]:
     """The node a document is about.
 
-    Devices, shots, datasets and collections arrive as an `@graph` of the
+    Facilities, experiments, datasets and collections arrive as an `@graph` of the
     resource and FDS's catalogue record of it; sources and activities as one
     node.
     """
@@ -62,22 +62,22 @@ def identifiers(node: Any, root: str, found: set[str] | None = None) -> set[str]
 
 @pytest.fixture
 def dataset_with_provenance(
-    http_client: httpx.Client, admin_headers: dict[str, str], device
+    http_client: httpx.Client, admin_headers: dict[str, str], facility
 ) -> Iterator[dict]:
     """A dataset carrying the relations that pull other entities into its JSON-LD.
 
-    The source and activity are not device-scoped, so removing the device does
+    The source and activity are not facility-scoped, so removing the facility does
     not take them with it and this has to clean them up itself.
     """
-    created = device(access_level="public")
+    created = facility(access_level="public")
     name = created["name"]
 
-    shot = http_client.post(
-        f"{FDS_URL}/devices/{name}/shots",
+    experiment = http_client.post(
+        f"{FDS_URL}/facilities/{name}/experiments",
         headers=admin_headers,
         json={"id": "1", "access_level": "public"},
     )
-    assert shot.status_code == 201, shot.text
+    assert experiment.status_code == 201, experiment.text
 
     source = http_client.post(
         f"{FDS_URL}/sources/",
@@ -94,14 +94,14 @@ def dataset_with_provenance(
     assert activity.status_code == 201, activity.text
 
     upstream = http_client.post(
-        f"{FDS_URL}/devices/{name}/shots/1/datasets",
+        f"{FDS_URL}/facilities/{name}/experiments/1/datasets",
         headers=admin_headers,
         json={"name": "raw", "level": 0, "url": "s3://example/raw"},
     )
     assert upstream.status_code == 201, upstream.text
 
     derived = http_client.post(
-        f"{FDS_URL}/devices/{name}/shots/1/datasets",
+        f"{FDS_URL}/facilities/{name}/experiments/1/datasets",
         headers=admin_headers,
         json={
             "name": "processed",
@@ -115,7 +115,7 @@ def dataset_with_provenance(
 
     yield derived.json()
 
-    # After the device fixture has removed the datasets that referenced them.
+    # After the facility fixture has removed the datasets that referenced them.
     for endpoint in (
         f"activities/{activity.json()['id']}",
         f"sources/{source.json()['id']}",
@@ -185,7 +185,7 @@ def test_the_catalogue_identifier_resolves(
     assert "/v1/" not in identifier
 
     resolved = http_client.get(identifier, headers=ld)
-    # A person is sent on to the devices the catalogue lists.
+    # A person is sent on to the facilities the catalogue lists.
     page = http_client.get(
         identifier,
         headers={**admin_headers, "Accept": "text/html"},

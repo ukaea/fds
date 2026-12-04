@@ -5,7 +5,7 @@ import { DatasetCard } from '@/components/dataset-card';
 
 /**
  * A flat list of datasets, for the views that are answering a query rather than
- * browsing a hierarchy. Results can span devices and shots, so each card carries
+ * browsing a hierarchy. Results can span facilities and experiments, so each card carries
  * the context a nested listing would have supplied.
  */
 export function DatasetResults({

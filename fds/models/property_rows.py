@@ -43,18 +43,18 @@ class PropertyRowMixin(SQLModel):
     dimension: str | None = None
 
 
-class ShotProperty(PropertyRowMixin, table=True):
+class ExperimentProperty(PropertyRowMixin, table=True):
     __table_args__ = (
-        PrimaryKeyConstraint("device_name", "shot", "position"),
+        PrimaryKeyConstraint("facility_name", "experiment", "position"),
         ForeignKeyConstraint(
-            ["device_name", "shot"],
-            ["shot.device_name", "shot.id"],
+            ["facility_name", "experiment"],
+            ["experiment.facility_name", "experiment.id"],
             ondelete="CASCADE",
         ),
-        Index("ix_shotproperty_path_number", "path", "number"),
+        Index("ix_experimentproperty_path_number", "path", "number"),
     )
-    device_name: str = Field(primary_key=True)
-    shot: str = Field(primary_key=True)
+    facility_name: str = Field(primary_key=True)
+    experiment: str = Field(primary_key=True)
 
 
 class DatasetProperty(PropertyRowMixin, table=True):

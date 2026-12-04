@@ -5,23 +5,23 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
-from fds.models.shot import ShotCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 
 
 @pytest.fixture(name="setup")
 def setup_fixture(session: Session, admin_user: AuthenticatedUser):
-    DeviceService(session).create(
-        DeviceCreate(name="act-device", type="Test"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="act-facility", type="Test"), user=admin_user
     )
-    shot = ShotService(session).create(
-        ShotCreate(id="s1", device_name="act-device"), user=admin_user
+    experiment = ExperimentService(session).create(
+        ExperimentCreate(id="s1", facility_name="act-facility"), user=admin_user
     )
     source = SourceService(session).create(
         SourceCreate(
@@ -44,8 +44,8 @@ def setup_fixture(session: Session, admin_user: AuthenticatedUser):
             name="ds-with-activity",
             level=1,
             url="s3://test/ds",
-            shot_id=shot.id,
-            device_name="act-device",
+            experiment_id=experiment.id,
+            facility_name="act-facility",
             activity_id=activity.id,
         ),
         user=admin_user,
@@ -55,8 +55,8 @@ def setup_fixture(session: Session, admin_user: AuthenticatedUser):
             name="ds-no-activity",
             level=1,
             url="s3://test/ds2",
-            shot_id=shot.id,
-            device_name="act-device",
+            experiment_id=experiment.id,
+            facility_name="act-facility",
         ),
         user=admin_user,
     )

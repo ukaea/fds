@@ -16,10 +16,10 @@ from fds.core.config import config
 from fds.core.context import ReadTier
 from fds.models.collection import Collection
 from fds.models.dataset import Dataset
-from fds.models.device import Device
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import Shot
 from fds.models.source import Source
 from fds.services.exceptions import FDSValidationError, ForbiddenError
 
@@ -30,7 +30,7 @@ DEFAULT_ACCESS_LEVEL = AccessLevel.RESTRICTED
 class EffectivePolicy:
     """
     Resolved authorization policy for a record, after walking the
-    Dataset/Collection → Shot → Device or Source → Device inheritance chain.
+    Dataset/Collection → Experiment → Facility or Source → Facility inheritance chain.
 
     access_level:   The effective visibility / auth baseline.
     read_roles and write_roles:
@@ -48,82 +48,90 @@ class EffectivePolicy:
     allowed_idps: list[str] | None
 
 
-Policied = Collection | Dataset | Shot | Device | Source
+Policied = Collection | Dataset | Experiment | Facility | Source
 
-# The fields that inherit. Each resolves independently: a Shot may set
-# access_level while read_roles still comes from its Device.
+# The fields that inherit. Each resolves independently: an Experiment may set
+# access_level while read_roles still comes from its Facility.
 _POLICY_FIELDS = ("access_level", "read_roles", "write_roles", "allowed_idps")
 
 
 def _parents(
     records: Sequence[Policied], session: Session
-) -> tuple[dict[tuple[str, str], Shot], dict[str | int, Device]]:
-    """The shots and devices ``records`` inherit policy from, a query each.
+) -> tuple[dict[tuple[str, str], Experiment], dict[str | int, Facility]]:
+    """The experiments and facilities ``records`` inherit policy from, a query each.
 
-    Devices are keyed by name, and by id for the Sources that link to them.
+    Facilities are keyed by name, and by id for the Sources that link to them.
     """
     # A record that sets every policy field inherits nothing, so there is no
     # chain worth loading.
     inheriting = [
         r for r in records if any(getattr(r, f, None) is None for f in _POLICY_FIELDS)
     ]
-    shot_keys = {
-        (r.device_name, r.shot_id)
+    experiment_keys = {
+        (r.facility_name, r.experiment_id)
         for r in inheriting
-        if isinstance(r, (Dataset, Collection)) and r.shot_id and r.device_name
+        if isinstance(r, (Dataset, Collection)) and r.experiment_id and r.facility_name
     }
-    names = {name for r in inheriting if (name := getattr(r, "device_name", None))}
-    ids = {r.device_id for r in inheriting if isinstance(r, Source) and r.device_id}
+    names = {name for r in inheriting if (name := getattr(r, "facility_name", None))}
+    ids = {r.facility_id for r in inheriting if isinstance(r, Source) and r.facility_id}
 
-    shots = (
+    experiments = (
         session.exec(
-            select(Shot).where(
-                tuple_(col(Shot.device_name), col(Shot.id)).in_(shot_keys)
+            select(Experiment).where(
+                tuple_(col(Experiment.facility_name), col(Experiment.id)).in_(
+                    experiment_keys
+                )
             )
         ).all()
-        if shot_keys
+        if experiment_keys
         else []
     )
-    devices = (
+    facilities = (
         session.exec(
-            select(Device).where(
-                or_(col(Device.name).in_(names), col(Device.id).in_(ids))
+            select(Facility).where(
+                or_(col(Facility.name).in_(names), col(Facility.id).in_(ids))
             )
         ).all()
         if names or ids
         else []
     )
-    by_key: dict[str | int, Device] = {d.name: d for d in devices}
-    by_key |= {d.id: d for d in devices if d.id is not None}
-    return {(s.device_name, s.id): s for s in shots}, by_key
+    by_key: dict[str | int, Facility] = {d.name: d for d in facilities}
+    by_key |= {d.id: d for d in facilities if d.id is not None}
+    return {(s.facility_name, s.id): s for s in experiments}, by_key
 
 
 def _chain(
     obj: Policied,
-    shots: dict[tuple[str, str], Shot],
-    devices: dict[str | int, Device],
+    experiments: dict[tuple[str, str], Experiment],
+    facilities: dict[str | int, Facility],
 ) -> list[Policied]:
     """``obj`` and the objects it inherits policy from, nearest first.
 
-    Collection/Dataset → Shot → Device, and Source → Device. A Collection or
-    Dataset not attached to a shot inherits from its device directly, a Source
-    linked to no device inherits from nothing, and a Device inherits from
-    nothing because it has no ``device_name`` of its own.
+    Collection/Dataset → Experiment → Facility, and Source → Facility. A Collection or
+    Dataset not attached to an experiment inherits from its facility directly, a Source
+    linked to no facility inherits from nothing, and a Facility inherits from
+    nothing because it has no ``facility_name`` of its own.
     """
     chain: list[Policied] = [obj]
 
-    if isinstance(obj, (Dataset, Collection)) and obj.shot_id and obj.device_name:
-        shot = shots.get((obj.device_name, obj.shot_id))
-        if shot:
-            chain.append(shot)
+    if (
+        isinstance(obj, (Dataset, Collection))
+        and obj.experiment_id
+        and obj.facility_name
+    ):
+        experiment = experiments.get((obj.facility_name, obj.experiment_id))
+        if experiment:
+            chain.append(experiment)
 
-    device_key = (
-        obj.device_id if isinstance(obj, Source) else getattr(obj, "device_name", None)
+    facility_key = (
+        obj.facility_id
+        if isinstance(obj, Source)
+        else getattr(obj, "facility_name", None)
     )
-    if device_key:
-        device = devices.get(device_key)
-        if device:
-            chain.append(device)
+    if facility_key:
+        facility = facilities.get(facility_key)
+        if facility:
+            chain.append(facility)
 
     return chain
 
@@ -162,11 +170,11 @@ def get_effective_policies(
 
     Specific overrides general: the nearest explicitly-set value for each field
     wins, and an unset ``access_level`` anywhere in the chain falls back to
-    ``DEFAULT_ACCESS_LEVEL``. However many records there are, the shots and
-    devices they inherit from load in a query each.
+    ``DEFAULT_ACCESS_LEVEL``. However many records there are, the experiments and
+    facilities they inherit from load in a query each.
     """
-    shots, devices = _parents(records, session)
-    return [_policy_from(_chain(r, shots, devices)) for r in records]
+    experiments, facilities = _parents(records, session)
+    return [_policy_from(_chain(r, experiments, facilities)) for r in records]
 
 
 def get_effective_policy(obj: Policied, session: Session) -> EffectivePolicy:
@@ -246,22 +254,27 @@ def check_write(obj: Policied, session: Session, user: AuthenticatedUser) -> Non
 def check_create(
     session: Session,
     user: AuthenticatedUser,
-    device_name: str | None,
-    shot_id: str | None = None,
+    facility_name: str | None,
+    experiment_id: str | None = None,
 ) -> None:
-    """Enforce that ``user`` may create a record on a device, or in one of its shots.
+    """Enforce that ``user`` may create a record on a facility, or in one of its experiments.
 
-    A record on no device has no parent to name write roles, so it needs
-    ``fds-admin``. So does one on a device or shot that does not exist, which
+    A record on no facility has no parent to name write roles, so it needs
+    ``fds-admin``. So does one on a facility or experiment that does not exist, which
     leaves only ``fds-admin`` to reach the caller's not-found error.
     """
     parent: Policied | None = None
-    if device_name is not None and shot_id is not None:
+    if facility_name is not None and experiment_id is not None:
         parent = session.exec(
-            select(Shot).where(Shot.device_name == device_name, Shot.id == shot_id)
+            select(Experiment).where(
+                Experiment.facility_name == facility_name,
+                Experiment.id == experiment_id,
+            )
         ).first()
-    elif device_name is not None:
-        parent = session.exec(select(Device).where(Device.name == device_name)).first()
+    elif facility_name is not None:
+        parent = session.exec(
+            select(Facility).where(Facility.name == facility_name)
+        ).first()
     if parent is None:
         check_is_admin(user)
     else:
@@ -318,7 +331,7 @@ def check_policy_update(
 def check_read(obj: Policied, session: Session, user: AuthenticatedUser) -> None:
     """Enforce read access to ``obj``, and record a read of it when it is restricted.
 
-    Resolving ``obj``'s policy loads the shot and device it inherits from, so
+    Resolving ``obj``'s policy loads the experiment and facility it inherits from, so
     each call can cost two queries. To check many records, use ``readable_only``
     in ``fds.services.visibility``, or ``read_page`` for a listing. Both resolve
     every record's policy together.
@@ -373,7 +386,7 @@ def resolve_policy(
 
 def validate_allowed_idps(allowed_idps: list[str] | None) -> None:
     """
-    Validates a record's allowed_idps before a Device, Shot, Collection,
+    Validates a record's allowed_idps before a Facility, Experiment, Collection,
     Dataset or Source is written.
 
     The list may be set at any access level, as read_roles and write_roles

@@ -11,8 +11,8 @@ export const config = {
     '/collections/:id',
     '/sources/:id',
     '/activities/:id',
-    '/devices/:name',
-    '/devices/:name/shots/:shot',
+    '/facilities/:name',
+    '/facilities/:name/experiments/:experiment',
     '/catalog',
   ],
 };

@@ -4,7 +4,7 @@ A named, citable group of Datasets.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | string | Yes | Short name, unique within its scope (e.g. `analysed-data`, `jintrac-30420-56`). Renaming to a name taken in the same device/shot context returns 409; the existing name may be sent unchanged. `PATCH` rejects `null` with 422 |
+| `name` | string | Yes | Short name, unique within its scope (e.g. `analysed-data`, `jintrac-30420-56`). Renaming to a name taken in the same facility/experiment context returns 409; the existing name may be sent unchanged. `PATCH` rejects `null` with 422 |
 | `title` | string | No | Human-readable title |
 | `persistent_identifier` | string | No | A DOI or other persistent identifier registered for the collection. See [Persistent identifiers](../dcat-jsonld.md#persistent-identifiers) |
 | `issued` | date | No | When the collection was formally published, the date a citation gives (`dct:issued`). Not when FDS listed it |
@@ -12,12 +12,12 @@ A named, citable group of Datasets.
 | `root_url` | string | No | Access root for all physical data in this collection (`dcat:accessURL`) |
 | `activity_id` | integer | No | The Activity this collection bundles, if any. See [Making an Activity discoverable](#making-an-activity-discoverable) |
 | `scientific_metadata` | list | No | What this collection is about, see [Scientific metadata](index.md#scientific-metadata) |
-| `replaces` | list | No | Ids of the collections this one replaces, filed in the same device and shot. See [A pass repeated](#a-pass-repeated) |
+| `replaces` | list | No | Ids of the collections this one replaces, filed in the same facility and experiment. See [A pass repeated](#a-pass-repeated) |
 | `replaced_by` | list | Read-only | Ids of the collections that replace this one, giving only those you may read |
 
 ## Making an Activity discoverable
 
-A Collection carries `scientific_metadata` like a Shot or a Dataset, and its list endpoints take the same `property` filter. That is how an Activity, such as a simulation run, becomes something you can search for.
+A Collection carries `scientific_metadata` like an Experiment or a Dataset, and its list endpoints take the same `property` filter. That is how an Activity, such as a simulation run, becomes something you can search for.
 
 An Activity's outputs are always reachable as the datasets carrying its `activity_id`, so a bundle is never required. It is what you create when you want the Activity itself to be findable and citable. Set `activity_id` to the Activity and record what it was about:
 
@@ -32,13 +32,13 @@ An Activity's outputs are always reachable as the datasets carrying its `activit
 }
 ```
 
-Then the Activity answers a catalogue question, across every device and shot:
+Then the Activity answers a catalogue question, across every facility and experiment:
 
 ```http
 GET /v1/collections?activity_type=simulation&property=confinement_mode:H-mode
 ```
 
-An Activity that models no real shot, such as a predictive scenario, belongs to the device it models, not to an invented shot. Register its outputs and its bundle under `/devices/{device}`. The bundle is then listed with the device's collections, and the query above finds it. The bundle of a run that models no particular device is a global collection.
+An Activity that models no real experiment, such as a predictive scenario, belongs to the facility it models, not to an invented experiment. Register its outputs and its bundle under `/facilities/{facility}`. The bundle is then listed with the facility's collections, and the query above finds it. The bundle of a run that models no particular facility is a global collection.
 
 If you do not bundle an Activity, its claims belong on its output datasets instead, and the Activity itself is not searchable. That is a choice, not a gap: FDS records what a producer asserts and never infers claims they did not make.
 
@@ -54,7 +54,7 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
 
     ```bash
     # 12, 15 and 18 are the ids of the datasets to group
-    curl -X POST "$API/devices/mast/shots/30421/collections" \
+    curl -X POST "$API/facilities/mast/experiments/30421/collections" \
       -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
       -d '{"name": "experiment-data", "title": "Experiment Data", "access_level": "public", "datasets": [12, 15, 18]}'
     ```
@@ -63,7 +63,7 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
 
     ```python
     col = requests.post(
-        f"{API}/devices/mast/shots/30421/collections",
+        f"{API}/facilities/mast/experiments/30421/collections",
         headers=headers,
         json={
             "name": "experiment-data",
@@ -78,7 +78,7 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
 
     ```python
     col = httpx2.post(
-        f"{API}/devices/mast/shots/30421/collections",
+        f"{API}/facilities/mast/experiments/30421/collections",
         headers=headers,
         json={
             "name": "experiment-data",
@@ -93,7 +93,7 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
 
     ```javascript
     const col = await (
-      await fetch(`${API}/devices/mast/shots/30421/collections`, {
+      await fetch(`${API}/facilities/mast/experiments/30421/collections`, {
         method: "POST",
         headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -108,9 +108,9 @@ Create a Collection with its member Datasets, listed by id in `datasets`. The Co
 
 ## A pass repeated
 
-A processing chain, such as an inter-shot scheduler, runs several codes over a shot, and each code's run is its own Activity. Nothing records the chain's run as a whole, so a collection on the shot is where everything it generated is grouped: its `activity_id` stays unset, since it spans several Activities.
+A processing chain, such as an inter-experiment scheduler, runs several codes over an experiment, and each code's run is its own Activity. Nothing records the chain's run as a whole, so a collection on the experiment is where everything it generated is grouped: its `activity_id` stays unset, since it spans several Activities.
 
-When the chain runs again over the same shot, a repass, register a new collection for the new pass and list the earlier one in `replaces`. Leave the earlier collection as it is: it stays the record of what that pass generated, and can still be cited.
+When the chain runs again over the same experiment, a repass, register a new collection for the new pass and list the earlier one in `replaces`. Leave the earlier collection as it is: it stays the record of what that pass generated, and can still be cited.
 
 ```json
 {
@@ -123,7 +123,7 @@ When the chain runs again over the same shot, a repass, register a new collectio
 
 If the repass regenerated only some datasets, list the ones it left unchanged in `datasets` as well, so the new collection holds the whole pass. Above, 41 and 42 are the datasets the repass regenerated, and 17 and 18 the ones it left unchanged.
 
-Collection listings and property summaries leave out a collection when you may read a collection that replaces it; add `include_replaced=true` to list it as well. The rules are those for [datasets](versions.md#when-the-data-changes): the replacement is filed in the same device and shot, several collections may replace one and one may replace several, and a collection cannot replace itself or one that already replaces it. A collection that replaces another needs no `activity_id`.
+Collection listings and property summaries leave out a collection when you may read a collection that replaces it; add `include_replaced=true` to list it as well. The rules are those for [datasets](versions.md#when-the-data-changes): the replacement is filed in the same facility and experiment, several collections may replace one and one may replace several, and a collection cannot replace itself or one that already replaces it. A collection that replaces another needs no `activity_id`.
 
 A collection you chose by hand, such as the datasets behind a paper, holds the versions you chose. A repass does not change it; edit it yourself if it should hold newer versions.
 
@@ -132,22 +132,22 @@ A collection you chose by hand, such as the datasets behind a paper, holds the v
 | Route | Returns |
 | --- | --- |
 | `GET /collections` | Every collection in the catalogue |
-| `GET /devices/{device}/collections` | Every collection the device hosts, shot-level and device-level |
-| `GET /devices/{device}/shots/{shot}/collections` | The collections of one shot |
+| `GET /facilities/{facility}/collections` | Every collection the facility hosts, experiment-level and facility-level |
+| `GET /facilities/{facility}/experiments/{experiment}/collections` | The collections of one experiment |
 
-As with [datasets](dataset.md#listing-datasets), a collection is attached to a shot, to a device as a whole, or to neither, in which case it is global. The first two routes list all of these by default. Add `scope` to list only one kind: `global` (only `GET /collections` accepts this), `device` or `shot`.
+As with [datasets](dataset.md#listing-datasets), a collection is attached to an experiment, to a facility as a whole, or to neither, in which case it is global. The first two routes list all of these by default. Add `scope` to list only one kind: `global` (only `GET /collections` accepts this), `facility` or `experiment`.
 
 ```bash
 curl "$API/collections?scope=global"               # global collections
-curl "$API/devices/mast/collections?scope=device"  # mast's device-level collections
+curl "$API/facilities/mast/collections?scope=facility"  # mast's facility-level collections
 ```
 
 Read a collection with `GET /collections/{id}`. Every collection listing takes `name` to find collections by name. A name that matches nothing gives an empty page:
 
 ```bash
 curl "$API/collections?scope=global&name=jintrac-42"
-curl "$API/devices/mast/collections?scope=device&name=coils"
-curl "$API/devices/mast/shots/30420/collections?name=jintrac-v220922"
+curl "$API/facilities/mast/collections?scope=facility&name=coils"
+curl "$API/facilities/mast/experiments/30420/collections?name=jintrac-v220922"
 ```
 
 Every collection listing can also be filtered by the Activity each collection bundles, the one its `activity_id` names:
@@ -160,7 +160,7 @@ Every collection listing can also be filtered by the Activity each collection bu
 
 ```text
 GET /v1/collections?activity_type=simulation     # every simulation run that has a bundle
-GET /v1/devices/mast/collections?source=jintrac  # JINTRAC simulations on mast
+GET /v1/facilities/mast/collections?source=jintrac  # JINTRAC simulations on mast
 GET /v1/collections?activity_id=12               # Activity 12's bundle
 ```
 
@@ -170,7 +170,7 @@ A collection is left out of every listing when you may read a collection that re
 
 A collection read includes `activity`, a summary of the Activity it bundles, in the same form as on a [dataset read](dataset.md#recording-a-datasets-provenance). Each dataset inlined in the read carries a summary of its own Activity.
 
-To see what the collections in a listing can be filtered by, ask for its property summary: `GET /collections/properties` or `GET /devices/{device}/collections/properties`. Each takes the same filters as its listing and answers in the same form as the [shot summary](index.md#discovering-what-to-filter-on).
+To see what the collections in a listing can be filtered by, ask for its property summary: `GET /collections/properties` or `GET /facilities/{facility}/collections/properties`. Each takes the same filters as its listing and answers in the same form as the [experiment summary](index.md#discovering-what-to-filter-on).
 
 ## Reading members
 

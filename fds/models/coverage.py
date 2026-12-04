@@ -3,12 +3,12 @@ from sqlmodel import SQLModel
 from fds.core.timeutils import UTCDatetime
 
 
-class ShotRange(SQLModel):
-    """A window bounded by endpoint shot ids, both inclusive. Endpoints resolve
-    to their ``shot_at``; ``to_shot=None`` is open-ended."""
+class ExperimentRange(SQLModel):
+    """A window bounded by endpoint experiment ids, both inclusive. Endpoints resolve
+    to their ``started_at``; ``to_experiment=None`` is open-ended."""
 
-    from_shot: str
-    to_shot: str | None = None
+    from_experiment: str
+    to_experiment: str | None = None
 
 
 class DateRange(SQLModel):
@@ -19,9 +19,9 @@ class DateRange(SQLModel):
 
 
 class Coverage(SQLModel):
-    """The shots a version covers: the union of ``shots``, ``shot_ranges``, and
+    """The experiments a version covers: the union of ``experiments``, ``experiment_ranges``, and
     ``date_ranges``."""
 
-    shots: list[str] = []
-    shot_ranges: list[ShotRange] = []
+    experiments: list[str] = []
+    experiment_ranges: list[ExperimentRange] = []
     date_ranges: list[DateRange] = []

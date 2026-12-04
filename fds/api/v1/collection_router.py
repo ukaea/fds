@@ -12,7 +12,7 @@ from fds.api.deps import (
     Limit,
     Offset,
 )
-from fds.api.listings import LocalFilters, ShotSpanFilters
+from fds.api.listings import ExperimentSpanFilters, LocalFilters
 from fds.api.negotiation import (
     JSONLD_ALTERNATIVE,
     JSONLDResponse,
@@ -29,7 +29,7 @@ from fds.models.collection import (
     CollectionUpdate,
 )
 from fds.models.dataset import DatasetRead
-from fds.models.scope import CatalogueScope, DeviceScope
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.services.available_properties import DEFAULT_MAX_VALUES
 
 router = APIRouter()
@@ -48,7 +48,7 @@ def create_collection_global(
     user: CurrentUserDep,
     include_storage_options: bool = False,
 ) -> CollectionRead:
-    """Create a global Collection (not scoped to any device or shot)."""
+    """Create a global Collection (not scoped to any facility or experiment)."""
     collection = collection_service.create(collection_in, user)
     return collection_service.to_read_model(collection, include_storage_options, user)
 
@@ -69,13 +69,13 @@ def read_collections_global(
     limit: Limit = DEFAULT_PAGE_SIZE,
     include_storage_options: bool = False,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[ShotSpanFilters, Query()],
+    span: Annotated[ExperimentSpanFilters, Query()],
 ) -> list[CollectionRead] | JSONLDResponse:
     """Retrieve every Collection accessible to the current user.
 
-    A collection is attached to a shot, to a device as a whole, or to neither,
+    A collection is attached to an experiment, to a facility as a whole, or to neither,
     in which case it is global. All of them are listed unless `scope` asks for
-    one kind: `global`, `device` or `shot`. A collection's `activity_id` names
+    one kind: `global`, `facility` or `experiment`. A collection's `activity_id` names
     the Activity it bundles, and the Activity filters match that one.
 
     With `Accept: application/ld+json` the page is one JSON-LD document whose
@@ -108,7 +108,7 @@ def read_collection_properties(
     user: CurrentUserDep,
     scope: CatalogueScope = CatalogueScope.ALL,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[ShotSpanFilters, Query()],
+    span: Annotated[ExperimentSpanFilters, Query()],
     max_values: int = DEFAULT_MAX_VALUES,
     include_constant: bool = False,
 ) -> AvailableProperties:
@@ -176,55 +176,55 @@ def read_collection(
 
 
 @router.post(
-    "/devices/{device_name}/collections",
+    "/facilities/{facility_name}/collections",
     response_model=CollectionRead,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
 )
-def create_collection_device(
+def create_collection_facility(
     *,
-    device_name: str,
+    facility_name: str,
     collection_service: CollectionServiceDep,
     collection_in: CollectionCreate,
     user: CurrentUserDep,
     include_storage_options: bool = False,
 ) -> CollectionRead:
-    """Create a device-level Collection (not tied to any shot)."""
-    collection_in.device_name = device_name
+    """Create a facility-level Collection (not tied to any experiment)."""
+    collection_in.facility_name = facility_name
     collection = collection_service.create(collection_in, user)
     return collection_service.to_read_model(collection, include_storage_options, user)
 
 
 @router.get(
-    "/devices/{device_name}/collections",
+    "/facilities/{facility_name}/collections",
     response_model=list[CollectionRead],
     response_model_exclude_none=True,
     responses=JSONLD_ALTERNATIVE,
 )
-def read_collections_device(
+def read_collections_facility(
     *,
     answer: AnswerDep,
-    device_name: str,
+    facility_name: str,
     collection_service: CollectionServiceDep,
     user: CurrentUserDep,
-    scope: DeviceScope = DeviceScope.ALL,
+    scope: FacilityScope = FacilityScope.ALL,
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     include_storage_options: bool = False,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[ShotSpanFilters, Query()],
+    span: Annotated[ExperimentSpanFilters, Query()],
 ) -> list[CollectionRead] | JSONLDResponse:
-    """Retrieve a device's Collections that the current user may read.
+    """Retrieve a facility's Collections that the current user may read.
 
-    These are the collections attached to the device as a whole and those
-    attached to its shots. `scope=device` lists only the first, `scope=shot`
+    These are the collections attached to the facility as a whole and those
+    attached to its experiments. `scope=facility` lists only the first, `scope=experiment`
     only the second.
 
     With `Accept: application/ld+json` the page is one JSON-LD document whose
     `@graph` holds each collection's `dcat:Catalog` node, in listing order.
     """
-    collections = collection_service.get_collections_for_device(
-        device_name,
+    collections = collection_service.get_collections_for_facility(
+        facility_name,
         user=user,
         scope=scope,
         offset=offset,
@@ -241,31 +241,31 @@ def read_collections_device(
 
 
 @router.get(
-    "/devices/{device_name}/collections/properties",
+    "/facilities/{facility_name}/collections/properties",
     response_model=AvailableProperties,
     response_model_exclude_none=True,
 )
-def read_collection_properties_device(
+def read_collection_properties_facility(
     *,
-    device_name: str,
+    facility_name: str,
     collection_service: CollectionServiceDep,
     user: CurrentUserDep,
-    scope: DeviceScope = DeviceScope.ALL,
+    scope: FacilityScope = FacilityScope.ALL,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[ShotSpanFilters, Query()],
+    span: Annotated[ExperimentSpanFilters, Query()],
     max_values: int = DEFAULT_MAX_VALUES,
     include_constant: bool = False,
 ) -> AvailableProperties:
     """
-    The properties a device's listed collections carry, for building a filter.
+    The properties a facility's listed collections carry, for building a filter.
 
-    Takes the same filters as `/devices/{device_name}/collections`, so `total` is
+    Takes the same filters as `/facilities/{facility_name}/collections`, so `total` is
     the number of matching collections, and answers as `/collections/properties`
     does.
     """
     return collection_service.available_properties(
         user=user,
-        device_name=device_name,
+        facility_name=facility_name,
         scope=scope,
         max_values=max_values,
         include_constant=include_constant,
@@ -275,38 +275,38 @@ def read_collection_properties_device(
 
 
 @router.post(
-    "/devices/{device_name}/shots/{shot_id}/collections",
+    "/facilities/{facility_name}/experiments/{experiment_id}/collections",
     response_model=CollectionRead,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
 )
-def create_collection_shot(
+def create_collection_experiment(
     *,
-    device_name: str,
-    shot_id: str,
+    facility_name: str,
+    experiment_id: str,
     collection_service: CollectionServiceDep,
     collection_in: CollectionCreate,
     user: CurrentUserDep,
     include_storage_options: bool = False,
 ) -> CollectionRead:
-    """Create a Collection scoped to a specific shot."""
-    collection_in.device_name = device_name
-    collection_in.shot_id = shot_id
+    """Create a Collection scoped to a specific experiment."""
+    collection_in.facility_name = facility_name
+    collection_in.experiment_id = experiment_id
     collection = collection_service.create(collection_in, user)
     return collection_service.to_read_model(collection, include_storage_options, user)
 
 
 @router.get(
-    "/devices/{device_name}/shots/{shot_id}/collections",
+    "/facilities/{facility_name}/experiments/{experiment_id}/collections",
     response_model=list[CollectionRead],
     response_model_exclude_none=True,
     responses=JSONLD_ALTERNATIVE,
 )
-def read_collections_shot(
+def read_collections_experiment(
     *,
     answer: AnswerDep,
-    device_name: str,
-    shot_id: str,
+    facility_name: str,
+    experiment_id: str,
     collection_service: CollectionServiceDep,
     user: CurrentUserDep,
     offset: Offset = 0,
@@ -314,17 +314,17 @@ def read_collections_shot(
     include_storage_options: bool = False,
     filters: Annotated[LocalFilters, Query()],
 ) -> list[CollectionRead] | JSONLDResponse:
-    """Retrieve all Collections scoped to a specific shot.
+    """Retrieve all Collections scoped to a specific experiment.
 
-    Collection names are unique on a shot, so `name` gives a page holding one
+    Collection names are unique on an experiment, so `name` gives a page holding one
     collection, or none.
 
     With `Accept: application/ld+json` the page is one JSON-LD document whose
     `@graph` holds each collection's `dcat:Catalog` node, in listing order.
     """
-    collections = collection_service.get_collections_for_shot(
-        shot_id,
-        device_name,
+    collections = collection_service.get_collections_for_experiment(
+        experiment_id,
+        facility_name,
         user=user,
         offset=offset,
         limit=limit,

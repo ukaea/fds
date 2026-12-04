@@ -111,7 +111,7 @@ def admin_user_fixture() -> AuthenticatedUser:
 
 @pytest.fixture(name="mast_writer")
 def mast_writer_fixture() -> AuthenticatedUser:
-    """A user holding ``mast-write``, which writes a Device that lists it."""
+    """A user holding ``mast-write``, which writes a Facility that lists it."""
     return AuthenticatedUser(id="mast-writer", roles=("mast-write",))
 
 

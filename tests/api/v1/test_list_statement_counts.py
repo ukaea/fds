@@ -8,31 +8,31 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import CollectionCreate
-from fds.models.coverage import Coverage, ShotRange
+from fds.models.coverage import Coverage, ExperimentRange
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 from tests.conftest import statements
 
 
 @pytest.fixture
 def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
-    """A public device with 4 shots of 3 datasets each, and a collection
-    holding a collection for each shot. Each shot's datasets and collection come
-    from an Activity of their own, so every row includes a different Activity. Each shot and
-    dataset has an annotation of its own, and two device-level annotations cover
-    shot ranges. Every dataset references a calibrated geometry. Returns the
+    """A public facility with 4 experiments of 3 datasets each, and a collection
+    holding a collection for each experiment. Each experiment's datasets and collection come
+    from an Activity of their own, so every row includes a different Activity. Each experiment and
+    dataset has an annotation of its own, and two facility-level annotations cover
+    experiment ranges. Every dataset references a calibrated geometry. Returns the
     parent collection's id."""
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
         admin_user,
     )
     collections = CollectionService(session)
@@ -45,12 +45,13 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
         SourceCreate(name="code", kind=SourceKind.SOFTWARE), admin_user
     )
     subjects = []
-    for shot in range(4):
-        ShotService(session).create(
-            ShotCreate(
-                id=str(shot),
-                device_name="MAST",
-                shot_at=datetime(2016, 8, 3, tzinfo=UTC) + timedelta(hours=shot),
+    for experiment in range(4):
+        ExperimentService(session).create(
+            ExperimentCreate(
+                id=str(experiment),
+                facility_name="MAST",
+                started_at=datetime(2016, 8, 3, tzinfo=UTC)
+                + timedelta(hours=experiment),
             ),
             admin_user,
         )
@@ -58,8 +59,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
             DatasetCreate(
                 name="elm-times",
                 level=1,
-                device_name="MAST",
-                shot_id=str(shot),
+                facility_name="MAST",
+                experiment_id=str(experiment),
                 annotates="elm",
             ),
             admin_user,
@@ -68,7 +69,7 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
             ActivityCreate(
                 activity_type=ActivityType.SIMULATION,
                 source_id=code.id,
-                source_version=f"v{shot}",
+                source_version=f"v{experiment}",
             ),
             admin_user,
         )
@@ -77,9 +78,9 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
                 DatasetCreate(
                     name=f"d{n}",
                     level=1,
-                    device_name="MAST",
-                    shot_id=str(shot),
-                    url=f"s3://bucket/{shot}/{n}.zarr",
+                    facility_name="MAST",
+                    experiment_id=str(experiment),
+                    url=f"s3://bucket/{experiment}/{n}.zarr",
                     geometry_references=["coils"],
                     calibration_references=["gain"],
                     activity_id=activity.id,
@@ -89,37 +90,43 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
             subjects.append(dataset)
         child = collections.create(
             CollectionCreate(
-                name=f"run{shot}",
-                device_name="MAST",
-                shot_id=str(shot),
+                name=f"run{experiment}",
+                facility_name="MAST",
+                experiment_id=str(experiment),
                 activity_id=activity.id,
             ),
             admin_user,
         )
         assert child.id is not None
         collections.add_child_collection(parent_id, child.id, admin_user)
-    for name, shots in (("deadregion", ("0", "2")), ("coil-fault", ("1", "3"))):
+    for name, experiments in (("deadregion", ("0", "2")), ("coil-fault", ("1", "3"))):
         DatasetService(session).create(
             DatasetCreate(
                 name=name,
                 level=1,
-                device_name="MAST",
+                facility_name="MAST",
                 annotates=name,
                 applies_to=Coverage(
-                    shot_ranges=[ShotRange(from_shot=shots[0], to_shot=shots[1])]
+                    experiment_ranges=[
+                        ExperimentRange(
+                            from_experiment=experiments[0], to_experiment=experiments[1]
+                        )
+                    ]
                 ),
             ),
             admin_user,
         )
-    every_shot = Coverage(shot_ranges=[ShotRange(from_shot="0", to_shot="3")])
+    every_experiment = Coverage(
+        experiment_ranges=[ExperimentRange(from_experiment="0", to_experiment="3")]
+    )
     DatasetService(session).create(
         DatasetCreate(
             name="coil-geometry",
             level=1,
-            device_name="MAST",
+            facility_name="MAST",
             geometry_roles=["coils"],
             calibration_references=["gain"],
-            applies_to=every_shot,
+            applies_to=every_experiment,
         ),
         admin_user,
     )
@@ -127,10 +134,10 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
         DatasetCreate(
             name="gain-calibration",
             level=1,
-            device_name="MAST",
+            facility_name="MAST",
             calibration_roles=["gain"],
             calibration_stage=1,
-            applies_to=every_shot,
+            applies_to=every_experiment,
         ),
         admin_user,
     )
@@ -139,8 +146,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
             DatasetCreate(
                 name=f"{subject.name}-mask",
                 level=1,
-                device_name="MAST",
-                shot_id=subject.shot_id,
+                facility_name="MAST",
+                experiment_id=subject.experiment_id,
                 annotates="ufo",
                 subject_dataset=subject.id,
             ),
@@ -157,15 +164,15 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> int:
     ("path", "params"),
     [
         ("/v1/datasets", {}),
-        ("/v1/devices/MAST/datasets", {}),
-        ("/v1/devices/MAST/datasets", {"include_geometry": True}),
-        ("/v1/devices/MAST/datasets", {"include_calibration": True}),
-        ("/v1/devices/MAST/datasets", {"include_annotations": True}),
-        ("/v1/devices/MAST/shots", {}),
-        ("/v1/devices/MAST/shots", {"include_device": True}),
-        ("/v1/devices/MAST/shots", {"include_annotations": True}),
+        ("/v1/facilities/MAST/datasets", {}),
+        ("/v1/facilities/MAST/datasets", {"include_geometry": True}),
+        ("/v1/facilities/MAST/datasets", {"include_calibration": True}),
+        ("/v1/facilities/MAST/datasets", {"include_annotations": True}),
+        ("/v1/facilities/MAST/experiments", {}),
+        ("/v1/facilities/MAST/experiments", {"include_facility": True}),
+        ("/v1/facilities/MAST/experiments", {"include_annotations": True}),
         ("/v1/collections", {}),
-        ("/v1/devices/MAST/collections", {}),
+        ("/v1/facilities/MAST/collections", {}),
         ("/v1/collections/{parent}/collections", {}),
     ],
 )
@@ -191,13 +198,13 @@ def test_listing_issues_the_same_statements_whatever_the_page_size(
     ("path", "params"),
     [
         ("/v1/datasets", {}),
-        ("/v1/devices/MAST/datasets", {}),
-        ("/v1/devices/MAST/datasets", {"include_geometry": True}),
-        ("/v1/devices/MAST/datasets", {"include_calibration": True}),
-        ("/v1/devices/MAST/datasets", {"include_annotations": True}),
-        ("/v1/devices/MAST/shots/0/datasets", {}),
+        ("/v1/facilities/MAST/datasets", {}),
+        ("/v1/facilities/MAST/datasets", {"include_geometry": True}),
+        ("/v1/facilities/MAST/datasets", {"include_calibration": True}),
+        ("/v1/facilities/MAST/datasets", {"include_annotations": True}),
+        ("/v1/facilities/MAST/experiments/0/datasets", {}),
         ("/v1/collections", {}),
-        ("/v1/devices/MAST/collections", {}),
+        ("/v1/facilities/MAST/collections", {}),
     ],
 )
 def test_jsonld_listing_issues_the_same_statements_whatever_the_page_size(
@@ -218,17 +225,19 @@ def test_jsonld_listing_issues_the_same_statements_whatever_the_page_size(
 def test_reading_annotations_issues_the_same_statements_whatever_their_number(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
         admin_user,
     )
-    ShotService(session).create(ShotCreate(id="1", device_name="MAST"), admin_user)
+    ExperimentService(session).create(
+        ExperimentCreate(id="1", facility_name="MAST"), admin_user
+    )
     datasets = DatasetService(session)
     subjects = []
     for count in (1, 5):
         subject = datasets.create(
             DatasetCreate(
-                name=f"camera{count}", level=1, device_name="MAST", shot_id="1"
+                name=f"camera{count}", level=1, facility_name="MAST", experiment_id="1"
             ),
             admin_user,
         )
@@ -237,8 +246,8 @@ def test_reading_annotations_issues_the_same_statements_whatever_their_number(
                 DatasetCreate(
                     name=f"mask{count}-{n}",
                     level=1,
-                    device_name="MAST",
-                    shot_id="1",
+                    facility_name="MAST",
+                    experiment_id="1",
                     annotates="ufo",
                     subject_dataset=subject.id,
                 ),

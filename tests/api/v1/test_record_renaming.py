@@ -3,16 +3,19 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from fds.models.activity import Activity
-from fds.models.device import Device
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 
 
 @pytest.fixture
 def rename_contexts(session: Session):
-    session.add_all([Device(name="mast"), Device(name="jet")])
+    session.add_all([Facility(name="mast"), Facility(name="jet")])
     session.commit()
     session.add_all(
-        [Shot(id="1", device_name="mast"), Shot(id="2", device_name="mast")]
+        [
+            Experiment(id="1", facility_name="mast"),
+            Experiment(id="2", facility_name="mast"),
+        ]
     )
     session.commit()
 
@@ -27,45 +30,45 @@ def _create(test_client, headers, kind, name, context="", **fields):
     return response.json()["id"]
 
 
-@pytest.mark.parametrize("with_shot", [False, True])
+@pytest.mark.parametrize("with_experiment", [False, True])
 @pytest.mark.parametrize("new_name", ["renamed", None])
-def test_device_rename_is_refused(
+def test_facility_rename_is_refused(
     test_client: TestClient,
     session: Session,
     admin_user_token: dict[str, str],
-    with_shot,
+    with_experiment,
     new_name,
 ):
-    session.add(Device(name="mast", title="Original title"))
+    session.add(Facility(name="mast", title="Original title"))
     session.commit()
-    if with_shot:
-        session.add(Shot(id="1", device_name="mast"))
+    if with_experiment:
+        session.add(Experiment(id="1", facility_name="mast"))
         session.commit()
 
     response = test_client.patch(
-        "/v1/devices/mast",
+        "/v1/facilities/mast",
         headers=admin_user_token,
         json={"name": new_name, "title": "Changed title"},
     )
     assert response.status_code == 403
-    assert response.json()["detail"] == "Cannot rename a device"
-    stored = test_client.get("/v1/devices/mast", headers=admin_user_token)
+    assert response.json()["detail"] == "Cannot rename a facility"
+    stored = test_client.get("/v1/facilities/mast", headers=admin_user_token)
     assert stored.status_code == 200
     assert stored.json()["title"] == "Original title"
-    if with_shot:
+    if with_experiment:
         assert (
             test_client.get(
-                "/v1/devices/mast/shots/1", headers=admin_user_token
+                "/v1/facilities/mast/experiments/1", headers=admin_user_token
             ).status_code
             == 200
         )
 
 
-def test_device_update_accepts_same_name_in_different_case(
+def test_facility_update_accepts_same_name_in_different_case(
     test_client: TestClient, admin_user_token: dict[str, str], rename_contexts
 ):
     response = test_client.patch(
-        "/v1/devices/MAST",
+        "/v1/facilities/MAST",
         headers=admin_user_token,
         json={"name": "MAST", "title": "New display name"},
     )
@@ -75,7 +78,9 @@ def test_device_update_accepts_same_name_in_different_case(
 
 
 @pytest.mark.parametrize("kind", ["datasets", "collections"])
-@pytest.mark.parametrize("context", ["", "/devices/mast", "/devices/mast/shots/1"])
+@pytest.mark.parametrize(
+    "context", ["", "/facilities/mast", "/facilities/mast/experiments/1"]
+)
 def test_rename_to_existing_name_is_refused(
     test_client, admin_user_token, rename_contexts, kind, context
 ):
@@ -98,7 +103,9 @@ def test_rename_to_existing_name_is_refused(
 
 
 @pytest.mark.parametrize("kind", ["datasets", "collections"])
-@pytest.mark.parametrize("context", ["", "/devices/mast", "/devices/mast/shots/1"])
+@pytest.mark.parametrize(
+    "context", ["", "/facilities/mast", "/facilities/mast/experiments/1"]
+)
 @pytest.mark.parametrize("new_name", ["original", "unused"])
 def test_rename_accepts_unchanged_or_unused_name(
     test_client, admin_user_token, rename_contexts, kind, context, new_name
@@ -117,14 +124,18 @@ def test_rename_accepts_unchanged_or_unused_name(
 @pytest.mark.parametrize("kind", ["datasets", "collections"])
 @pytest.mark.parametrize(
     "other_context",
-    ["", "/devices/mast", "/devices/jet", "/devices/mast/shots/2"],
+    ["", "/facilities/mast", "/facilities/jet", "/facilities/mast/experiments/2"],
 )
 def test_rename_can_reuse_name_from_another_context(
     test_client, admin_user_token, rename_contexts, kind, other_context
 ):
     _create(test_client, admin_user_token, kind, "taken", other_context)
     record_id = _create(
-        test_client, admin_user_token, kind, "original", "/devices/mast/shots/1"
+        test_client,
+        admin_user_token,
+        kind,
+        "original",
+        "/facilities/mast/experiments/1",
     )
     response = test_client.patch(
         f"/v1/{kind}/{record_id}",

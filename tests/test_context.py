@@ -61,7 +61,7 @@ class TestOutsideARequest:
 
     def test_accessors_are_inert(self):
         record_restricted_access("dataset", 1, ReadTier.READ)
-        record_restricted_summarised("shot", 3)
+        record_restricted_summarised("experiment", 3)
         set_actor(ANONYMOUS_USER)
 
         assert get_actor() is None
@@ -82,27 +82,27 @@ class TestAccumulator:
     def test_tiers_are_kept_apart(self):
         with request_context():
             record_restricted_access("dataset", 1, ReadTier.LISTED)
-            record_restricted_access("shot", 2, ReadTier.READ)
+            record_restricted_access("experiment", 2, ReadTier.READ)
 
             assert drain_restricted_access() == {
                 "restricted_listed": {"dataset": [1]},
-                "restricted_read": {"shot": [2]},
+                "restricted_read": {"experiment": [2]},
             }
 
     def test_summaries_are_counted_per_type(self):
         with request_context():
-            record_restricted_summarised("shot", 3)
-            record_restricted_summarised("shot", 2)
+            record_restricted_summarised("experiment", 3)
+            record_restricted_summarised("experiment", 2)
             record_restricted_summarised("collection", 0)
 
             assert drain_restricted_summarised() == {
-                "restricted_summarised": {"shot": 5}
+                "restricted_summarised": {"experiment": 5}
             }
 
     def test_draining_clears(self):
         with request_context():
             record_restricted_access("dataset", 1, ReadTier.READ)
-            record_restricted_summarised("shot", 3)
+            record_restricted_summarised("experiment", 3)
 
             assert drain_restricted_access()
             assert drain_restricted_summarised()

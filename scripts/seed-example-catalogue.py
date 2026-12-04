@@ -14,7 +14,7 @@ import httpx2 as httpx
 FDS_API_URL_DEFAULT = "http://localhost:8000/v1"
 KC_TOKEN_URL_DEFAULT = "http://localhost:8080/realms/fds/protocol/openid-connect/token"
 
-SHOT_30420_IDS = [
+EXPERIMENT_30420_IDS = [
     "equilibrium",
     "gas_injection",
     "interferometer",
@@ -28,7 +28,7 @@ SHOT_30420_IDS = [
     "thomson_scattering",
     "wall",
 ]
-SHOT_30421_IDS = SHOT_30420_IDS + ["charge_exchange"]
+EXPERIMENT_30421_IDS = EXPERIMENT_30420_IDS + ["charge_exchange"]
 
 MAST_U_IDS_GROUPS = [
     "equilibrium",
@@ -48,9 +48,9 @@ MAST_U_IDS_GROUPS = [
 FIXTURE_ENDPOINT = "https://s3.example.org"
 IMAS_DD = "https://github.com/iterorganization/IMAS-Data-Dictionary/tree/"
 
-# Shots 30420 and 30421 are real MAST data, already published openly by STFC.
+# Experiments 30420 and 30421 are real MAST data, already published openly by STFC.
 # FDS registers them where they are rather than copying them in, which is what a
-# catalogue is for: this catalogue holds no bytes for these shots, and a client reading
+# catalogue is for: this catalogue holds no bytes for these experiments, and a client reading
 # them is sent straight to the public store with anonymous credentials.
 STFC_ENDPOINT = "https://s3.echo.stfc.ac.uk"
 STFC_BUCKET = "mast"
@@ -86,13 +86,14 @@ def get_or_create_source(
     raise RuntimeError(f"Unexpected {resp.status_code} creating source {name!r}")
 
 
-def register_devices_and_shots(client: httpx.Client, base_url: str) -> None:
-    for device in [
+def register_facilities_and_experiments(client: httpx.Client, base_url: str) -> None:
+    for facility in [
         {
             "name": "mast",
             "title": "MAST",
             "description": "Mega Ampere Spherical Tokamak (MAST)",
             "type": "tokamak",
+            "experiment_label": "shot",
             "access_level": "public",
             # The development realm's mast-writer holds this role.
             "write_roles": ["mast-write"],
@@ -102,16 +103,17 @@ def register_devices_and_shots(client: httpx.Client, base_url: str) -> None:
             "title": "MAST Upgrade",
             "description": "Mega Ampere Spherical Tokamak Upgrade (MAST-U)",
             "type": "tokamak",
+            "experiment_label": "shot",
             "access_level": "public",
         },
     ]:
-        resp = client.post(f"{base_url}/devices/", json=device)
+        resp = client.post(f"{base_url}/facilities/", json=facility)
         if resp.status_code not in (201, 409):
             resp.raise_for_status()
 
-    # shot_at is required for reference-geometry/calibration resolution: shot-range
-    # coverage (e.g. "from shot 30421 onward") is evaluated against shot timestamps.
-    # Shot 30421 also carries features on its own axes: two on the time base (an H-mode window and a disruption, in seconds
+    # started_at is required for reference-geometry/calibration resolution: experiment-range
+    # coverage (e.g. "from experiment 30421 onward") is evaluated against experiment timestamps.
+    # Experiment 30421 also carries features on its own axes: two on the time base (an H-mode window and a disruption, in seconds
     # relative to t=0) and one on the frequency axis (an MHD mode). Time is not
     # privileged, so the mode does not fall on the IP-vs-time trace.
     # `elm` is the fourth: its presence and rough window are annotated inline, while the
@@ -170,15 +172,15 @@ def register_devices_and_shots(client: httpx.Client, base_url: str) -> None:
             ],
         },
     ]
-    # The two MAST-U shots are a matched pair for catalogue filtering: 50000 ran up in
+    # The two MAST-U experiments are a matched pair for catalogue filtering: 50000 ran up in
     # L-mode, transitioned to H-mode and ELMed; 50001 never left L-mode, so has no ELMs
     # to annotate. Both carry an equilibrium dataset, so a filter for "equilibrium
-    # datasets from ELMy MAST-U shots" has something to exclude as well as return.
+    # datasets from ELMy MAST-U experiments" has something to exclude as well as return.
     #
     # 50000 carries `confinement_mode` twice, which is the ordinary case: a mode holds
-    # over a window, not over a shot. It is also what makes the transition query
+    # over a window, not over an experiment. It is also what makes the transition query
     # meaningful, since each annotation is matched against the whole list
-    # independently: asking for L-mode and H-mode together finds the shot that was in
+    # independently: asking for L-mode and H-mode together finds the experiment that was in
     # both at some point, which is 50000 alone.
     features_50000 = [
         {
@@ -204,24 +206,30 @@ def register_devices_and_shots(client: httpx.Client, base_url: str) -> None:
             "extent": {"dimension": "time", "start": 0.10, "end": 0.29, "unit": "s"},
         },
     ]
-    for device_name, shot_id, shot_at, sci_meta in [
+    for facility_name, experiment_id, started_at, sci_meta in [
         ("mast", "30420", "2008-04-17T14:23:45", None),
         ("mast", "30421", "2008-04-17T15:41:22", features_30421),
         ("mastu", "50000", None, features_50000),
         ("mastu", "50001", None, features_50001),
     ]:
-        shot = {"id": shot_id, "access_level": "public", "device_name": device_name}
-        if shot_at is not None:
-            shot["shot_at"] = shot_at
+        experiment = {
+            "id": experiment_id,
+            "access_level": "public",
+            "facility_name": facility_name,
+        }
+        if started_at is not None:
+            experiment["started_at"] = started_at
         if sci_meta is not None:
-            shot["scientific_metadata"] = sci_meta
-        resp = client.post(f"{base_url}/devices/{device_name}/shots", json=shot)
+            experiment["scientific_metadata"] = sci_meta
+        resp = client.post(
+            f"{base_url}/facilities/{facility_name}/experiments", json=experiment
+        )
         if resp.status_code not in (201, 409):
             resp.raise_for_status()
 
 
 # Annotations on the *data* rather than on the plasma, so a dataset listing has
-# something of its own to filter on: the shot's annotations say what happened in
+# something of its own to filter on: the experiment's annotations say what happened in
 # the discharge, these say what happened to the recording of it. Both live in
 # scientific_metadata and both answer to ?annotation, at their own level.
 DATASET_FEATURES_30421 = {
@@ -245,43 +253,48 @@ DATASET_FEATURES_30421 = {
 
 
 def register_mast_datasets(client: httpx.Client, base_url: str) -> None:
-    for device, shot_id, ids_list in [
-        ("mast", "30420", SHOT_30420_IDS),
-        ("mast", "30421", SHOT_30421_IDS),
+    for facility, experiment_id, ids_list in [
+        ("mast", "30420", EXPERIMENT_30420_IDS),
+        ("mast", "30421", EXPERIMENT_30421_IDS),
     ]:
         for ids_name in ids_list:
-            # Skip a dataset the shot already has. A 409 cannot be relied on: once
+            # Skip a dataset the experiment already has. A 409 cannot be relied on: once
             # an Activity is attached to a dataset, posting its name again without
             # one is not a conflict, so the dataset would be registered twice.
-            listing = f"{base_url}/devices/{device}/shots/{shot_id}/datasets"
+            listing = (
+                f"{base_url}/facilities/{facility}/experiments/{experiment_id}/datasets"
+            )
             if find(client, listing, name=ids_name):
                 continue
             meta: dict[str, object] = {
                 "name": ids_name,
-                "url": (f"s3://{STFC_BUCKET}/level2/shots/{shot_id}.zarr/{ids_name}"),
+                "url": (
+                    f"s3://{STFC_BUCKET}/level2/shots/{experiment_id}.zarr/{ids_name}"
+                ),
                 "endpoint_url": STFC_ENDPOINT,
                 "access_level": "public",
-                "title": f"{ids_name.replace('_', ' ').title()} (Shot {shot_id})",
+                "title": f"{ids_name.replace('_', ' ').title()} (Shot {experiment_id})",
                 "media_type": "application/x-zarr",
             }
             # thomson_scattering resolves its chord positions and calibration chain
-            # from the versioned device-level references registered below.
+            # from the versioned facility-level references registered below.
             if ids_name == "thomson_scattering":
                 meta["geometry_references"] = ["thomson_positions"]
                 meta["calibration_references"] = ["thomson_calibration"]
-            if shot_id == "30421" and ids_name in DATASET_FEATURES_30421:
+            if experiment_id == "30421" and ids_name in DATASET_FEATURES_30421:
                 meta["scientific_metadata"] = DATASET_FEATURES_30421[ids_name]
             resp = client.post(
-                f"{base_url}/devices/{device}/shots/{shot_id}/datasets", json=meta
+                f"{base_url}/facilities/{facility}/experiments/{experiment_id}/datasets",
+                json=meta,
             )
             resp.raise_for_status()
 
 
 def register_mast_geometry(client: httpx.Client, base_url: str) -> None:
-    """Register versioned device-level Thomson chord-position geometry on 'mast'.
+    """Register versioned facility-level Thomson chord-position geometry on 'mast'.
 
-    Two versions of the ``thomson_positions`` role: v1 covers shot 30420, v2
-    (re-surveyed positions) covers shot 30421 onward. Each shot's
+    Two versions of the ``thomson_positions`` role: v1 covers experiment 30420, v2
+    (re-surveyed positions) covers experiment 30421 onward. Each experiment's
     thomson_scattering dataset resolves to the version valid for it. Idempotent.
     """
     versions = [
@@ -289,7 +302,7 @@ def register_mast_geometry(client: httpx.Client, base_url: str) -> None:
             "name": "thomson_positions_v1",
             "version": "1",
             "geometry_roles": ["thomson_positions"],
-            "applies_to": {"shots": ["30420"]},
+            "applies_to": {"experiments": ["30420"]},
             "url": "s3://fds-data/mast/geometry/thomson_positions_v1.nc",
             "endpoint_url": FIXTURE_ENDPOINT,
             "media_type": "application/x-netcdf",
@@ -300,7 +313,7 @@ def register_mast_geometry(client: httpx.Client, base_url: str) -> None:
             "name": "thomson_positions_v2",
             "version": "2",
             "geometry_roles": ["thomson_positions"],
-            "applies_to": {"shot_ranges": [{"from_shot": "30421"}]},
+            "applies_to": {"experiment_ranges": [{"from_experiment": "30421"}]},
             "url": "s3://fds-data/mast/geometry/thomson_positions_v2.nc",
             "endpoint_url": FIXTURE_ENDPOINT,
             "media_type": "application/x-netcdf",
@@ -309,17 +322,17 @@ def register_mast_geometry(client: httpx.Client, base_url: str) -> None:
         },
     ]
     for version in versions:
-        resp = client.post(f"{base_url}/devices/mast/datasets", json=version)
+        resp = client.post(f"{base_url}/facilities/mast/datasets", json=version)
         if resp.status_code not in (201, 409):
             resp.raise_for_status()
 
 
 def register_mast_calibration(client: httpx.Client, base_url: str) -> None:
-    """Register the staged device-level Thomson calibration chain on 'mast'.
+    """Register the staged facility-level Thomson calibration chain on 'mast'.
 
     Two versions of the ``thomson_calibration`` role at successive stages:
     thomson_gain (stage 1) then thomson_absolute (stage 2). Non-overlap holds
-    per (role, stage), so both cover shots 30420 and 30421; resolving a signal's
+    per (role, stage), so both cover experiments 30420 and 30421; resolving a signal's
     reference returns them in stage order. Idempotent.
     """
     versions = [
@@ -328,7 +341,7 @@ def register_mast_calibration(client: httpx.Client, base_url: str) -> None:
             "version": "1",
             "calibration_roles": ["thomson_calibration"],
             "calibration_stage": 1,
-            "applies_to": {"shots": ["30420", "30421"]},
+            "applies_to": {"experiments": ["30420", "30421"]},
             "url": "s3://fds-data/mast/calibration/thomson_gain.nc",
             "endpoint_url": FIXTURE_ENDPOINT,
             "media_type": "application/x-netcdf",
@@ -340,7 +353,7 @@ def register_mast_calibration(client: httpx.Client, base_url: str) -> None:
             "version": "1",
             "calibration_roles": ["thomson_calibration"],
             "calibration_stage": 2,
-            "applies_to": {"shots": ["30420", "30421"]},
+            "applies_to": {"experiments": ["30420", "30421"]},
             "url": "s3://fds-data/mast/calibration/thomson_absolute.nc",
             "endpoint_url": FIXTURE_ENDPOINT,
             "media_type": "application/x-netcdf",
@@ -349,23 +362,23 @@ def register_mast_calibration(client: httpx.Client, base_url: str) -> None:
         },
     ]
     for version in versions:
-        resp = client.post(f"{base_url}/devices/mast/datasets", json=version)
+        resp = client.post(f"{base_url}/facilities/mast/datasets", json=version)
         if resp.status_code not in (201, 409):
             resp.raise_for_status()
 
 
 def register_mast_annotations(client: httpx.Client, base_url: str) -> None:
-    """Register the shot-frame ELM annotation for MAST shot 30421.
+    """Register the experiment-frame ELM annotation for MAST experiment 30421.
 
     A feature annotation is an ordinary Dataset marked with ``annotates``, naming
     the feature it localises. Its subject fixes its frame: this one belongs to the
-    shot (``shot_id`` set, no ``subject_dataset``), so its event times are on
-    the shot's own time base and a Shot read with ``?include_annotations=true``
-    resolves it. The name matches the shot's inline ``elm`` annotation, which carries the
+    experiment (``experiment_id`` set, no ``subject_dataset``), so its event times are on
+    the experiment's own time base and an Experiment read with ``?include_annotations=true``
+    resolves it. The name matches the experiment's inline ``elm`` annotation, which carries the
     feature's presence and rough window. Idempotent.
 
-    Seeded after the experiment-data collections so it is not swept into them:
-    that collection lists the diagnostics acquired during the shot, and an
+    Seeded after the shot-data collections so it is not swept into them:
+    that collection lists the diagnostics acquired during the experiment, and an
     annotation is not one of them.
     """
     annotation = {
@@ -383,7 +396,9 @@ def register_mast_annotations(client: httpx.Client, base_url: str) -> None:
             "train's presence and window and this dataset holds the individual times."
         ),
     }
-    resp = client.post(f"{base_url}/devices/mast/shots/30421/datasets", json=annotation)
+    resp = client.post(
+        f"{base_url}/facilities/mast/experiments/30421/datasets", json=annotation
+    )
     if resp.status_code not in (201, 409):
         resp.raise_for_status()
 
@@ -391,18 +406,21 @@ def register_mast_annotations(client: httpx.Client, base_url: str) -> None:
 def register_experiment_data_collections(
     client: httpx.Client, base_url: str, scheduler_source_id: int
 ) -> dict[str, int]:
-    """Returns {shot_id: collection_id} for shots 30420 and 30421."""
+    """Returns {experiment_id: collection_id} for experiments 30420 and 30421."""
     result: dict[str, int] = {}
-    shot_timestamps = {"30420": "2008-04-17T14:23:45", "30421": "2008-04-17T15:41:22"}
+    experiment_timestamps = {
+        "30420": "2008-04-17T14:23:45",
+        "30421": "2008-04-17T15:41:22",
+    }
 
-    for shot_id, started_at in shot_timestamps.items():
+    for experiment_id, started_at in experiment_timestamps.items():
         existing = find(
             client,
-            f"{base_url}/devices/mast/shots/{shot_id}/collections",
-            name="experiment-data",
+            f"{base_url}/facilities/mast/experiments/{experiment_id}/collections",
+            name="shot-data",
         )
         if existing:
-            result[shot_id] = existing[0]["id"]
+            result[experiment_id] = existing[0]["id"]
             continue
 
         act = client.post(
@@ -411,7 +429,7 @@ def register_experiment_data_collections(
                 "source_id": scheduler_source_id,
                 "activity_type": "measurement",
                 "source_version": "intershot-scheduler-v1",
-                "parameters": {"shot_id": shot_id},
+                "parameters": {"experiment_id": experiment_id},
                 "started_at": started_at,
                 "ended_at": started_at,
             },
@@ -420,11 +438,11 @@ def register_experiment_data_collections(
         act_id = act.json()["id"]
 
         col = client.post(
-            f"{base_url}/devices/mast/shots/{shot_id}/collections",
+            f"{base_url}/facilities/mast/experiments/{experiment_id}/collections",
             json={
-                "name": "experiment-data",
-                "title": "Experiment Data",
-                "description": f"Raw IDS datasets acquired during MAST shot {shot_id}.",
+                "name": "shot-data",
+                "title": "Shot Data",
+                "description": f"Raw IDS datasets acquired during MAST shot {experiment_id}.",
                 "access_level": "public",
                 "activity_id": act_id,
             },
@@ -433,12 +451,12 @@ def register_experiment_data_collections(
         col_id = col.json()["id"]
 
         datasets = client.get(
-            f"{base_url}/devices/mast/shots/{shot_id}/datasets"
+            f"{base_url}/facilities/mast/experiments/{experiment_id}/datasets"
         ).json()
         for ds in datasets:
             client.post(f"{base_url}/collections/{col_id}/datasets/{ds['id']}")
 
-        result[shot_id] = col_id
+        result[experiment_id] = col_id
 
     return result
 
@@ -447,13 +465,13 @@ def _attach_activity_to_dataset(
     client: httpx.Client,
     base_url: str,
     activity_meta: dict,
-    device: str,
-    shot_id: str,
+    facility: str,
+    experiment_id: str,
     dataset_name: str,
 ) -> None:
     ds_list = find(
         client,
-        f"{base_url}/devices/{device}/shots/{shot_id}/datasets",
+        f"{base_url}/facilities/{facility}/experiments/{experiment_id}/datasets",
         name=dataset_name,
     )
     if not ds_list:
@@ -560,16 +578,18 @@ def register_thomson_instrument_provenance(client: httpx.Client, base_url: str) 
 def register_mast_upgrade_datasets(
     client: httpx.Client, base_url: str
 ) -> dict[str, int]:
-    """Registers MAST-U shot 50000 raw + analysed collections. Returns {raw_collection_id, analysed_collection_id}."""
+    """Registers MAST-U experiment 50000 raw + analysed collections. Returns {raw_collection_id, analysed_collection_id}."""
 
     # Raw diagnostics (restricted NetCDF)
-    shot_collections = f"{base_url}/devices/mastu/shots/50000/collections"
-    existing = find(client, shot_collections, name="raw-diagnostics")
+    experiment_collections = (
+        f"{base_url}/facilities/mastu/experiments/50000/collections"
+    )
+    existing = find(client, experiment_collections, name="raw-diagnostics")
     if existing:
         raw_collection_id = existing[0]["id"]
     else:
         raw_col = client.post(
-            f"{base_url}/devices/mastu/shots/50000/collections",
+            f"{base_url}/facilities/mastu/experiments/50000/collections",
             json={
                 "name": "raw-diagnostics",
                 "title": "MAST-U Shot 50000: Raw Diagnostic Data",
@@ -586,7 +606,7 @@ def register_mast_upgrade_datasets(
             ("magnetics-raw", "magnetics"),
         ]:
             ds = client.post(
-                f"{base_url}/devices/mastu/shots/50000/datasets",
+                f"{base_url}/facilities/mastu/experiments/50000/datasets",
                 json={
                     "name": name,
                     "title": f"MAST-U {stem.replace('_', ' ').title()} Raw (Shot 50000)",
@@ -603,12 +623,12 @@ def register_mast_upgrade_datasets(
             )
 
     # Analysed experimental data (public, IceChunk)
-    existing = find(client, shot_collections, name="analysed")
+    existing = find(client, experiment_collections, name="analysed")
     if existing:
         analysed_collection_id = existing[0]["id"]
     else:
         analysed_col = client.post(
-            f"{base_url}/devices/mastu/shots/50000/collections",
+            f"{base_url}/facilities/mastu/experiments/50000/collections",
             json={
                 "name": "analysed",
                 "title": "MAST-U Shot 50000: Analysed Experimental Data",
@@ -627,7 +647,7 @@ def register_mast_upgrade_datasets(
         members: list[dict] = []
         for ids_name in MAST_U_IDS_GROUPS:
             ds = client.post(
-                f"{base_url}/devices/mastu/shots/50000/datasets",
+                f"{base_url}/facilities/mastu/experiments/50000/datasets",
                 json={
                     "name": ids_name,
                     "title": f"MAST-U {ids_name.replace('_', ' ').title()} (Shot 50000)",
@@ -656,7 +676,7 @@ def register_mast_upgrade_datasets(
 def register_thomson_reprocessing(
     client: httpx.Client, base_url: str, members: list[dict], collection_id: int
 ) -> None:
-    """Register a second pass over MAST-U shot 50000's analysed data, in which
+    """Register a second pass over MAST-U experiment 50000's analysed data, in which
     only the Thomson scattering fit changed.
 
     The correction was committed to the same Icechunk store as the original. The
@@ -692,7 +712,7 @@ def register_thomson_reprocessing(
     activity.raise_for_status()
 
     corrected = client.post(
-        f"{base_url}/devices/mastu/shots/50000/datasets",
+        f"{base_url}/facilities/mastu/experiments/50000/datasets",
         json={
             "name": "thomson_scattering",
             "title": "MAST-U Thomson Scattering (Shot 50000)",
@@ -709,7 +729,7 @@ def register_thomson_reprocessing(
     corrected.raise_for_status()
 
     second_pass = client.post(
-        f"{base_url}/devices/mastu/shots/50000/collections",
+        f"{base_url}/facilities/mastu/experiments/50000/collections",
         json={
             "name": "analysed-2",
             "title": "MAST-U Shot 50000: Analysed Experimental Data, Second Pass",
@@ -731,19 +751,21 @@ def register_thomson_reprocessing(
 
 
 def register_mast_upgrade_50001(client: httpx.Client, base_url: str) -> None:
-    """Register MAST-U shot 50001's analysed data.
+    """Register MAST-U experiment 50001's analysed data.
 
     The L-mode counterpart to 50000: same equilibrium dataset name, no ELM annotation, so a
     annotation filter over MAST-U equilibrium datasets returns 50000 and not this one.
     Its datasets follow IMAS DD 4.0.0, and the equilibrium also has a DD 3.42.0 copy.
     """
     if find(
-        client, f"{base_url}/devices/mastu/shots/50001/collections", name="analysed"
+        client,
+        f"{base_url}/facilities/mastu/experiments/50001/collections",
+        name="analysed",
     ):
         return
 
     collection = client.post(
-        f"{base_url}/devices/mastu/shots/50001/collections",
+        f"{base_url}/facilities/mastu/experiments/50001/collections",
         json={
             "name": "analysed",
             "title": "MAST-U Shot 50001: Analysed Experimental Data",
@@ -761,7 +783,7 @@ def register_mast_upgrade_50001(client: httpx.Client, base_url: str) -> None:
 
     for ids_name in ["equilibrium", "magnetics"]:
         ds = client.post(
-            f"{base_url}/devices/mastu/shots/50001/datasets",
+            f"{base_url}/facilities/mastu/experiments/50001/datasets",
             json={
                 "name": ids_name,
                 "title": f"MAST-U {ids_name.replace('_', ' ').title()} (Shot 50001)",
@@ -798,7 +820,7 @@ def register_jintrac_collection(
     """Registers JINTRAC source, simulation activity, output datasets, and collection. Returns {collection_id, activity_id, source_id}."""
     existing = find(
         client,
-        f"{base_url}/devices/mast/shots/30420/collections",
+        f"{base_url}/facilities/mast/experiments/30420/collections",
         name="jintrac-v220922",
     )
     if existing:
@@ -832,14 +854,16 @@ def register_jintrac_collection(
 
     for ids_name in ["equilibrium", "magnetics", "thomson_scattering"]:
         ds_id = find(
-            client, f"{base_url}/devices/mast/shots/30420/datasets", name=ids_name
+            client,
+            f"{base_url}/facilities/mast/experiments/30420/datasets",
+            name=ids_name,
         )[0]["id"]
         client.post(f"{base_url}/activities/{activity_id}/inputs/{ds_id}")
 
     dataset_ids = []
     for stem in ["equilibrium", "core_profiles", "core_sources"]:
         ds = client.post(
-            f"{base_url}/devices/mast/shots/30420/datasets",
+            f"{base_url}/facilities/mast/experiments/30420/datasets",
             json={
                 "name": stem,
                 "title": f"JINTRAC {stem.replace('_', ' ').title()} (Shot 30420)",
@@ -855,14 +879,14 @@ def register_jintrac_collection(
         dataset_ids.append(ds.json()["id"])
 
     col = client.post(
-        f"{base_url}/devices/mast/shots/30420/collections",
+        f"{base_url}/facilities/mast/experiments/30420/collections",
         json={
             "name": "jintrac-v220922",
             "title": "JINTRAC Integrated Modelling (Shot 30420)",
             "description": "JINTRAC transport simulation outputs: equilibrium, core profiles, and heat sources.",
             "access_level": "public",
             "activity_id": activity_id,
-            # What the simulation simulated, as opposed to what the shot measured.
+            # What the simulation simulated, as opposed to what the experiment measured.
             # This is what makes the Activity findable: the bundle answers
             # ?annotation=confinement_mode:H-mode, the Activity never does.
             "scientific_metadata": [
@@ -889,16 +913,16 @@ def register_jintrac_collection(
 
 
 def register_predictive_scenario(client: httpx.Client, base_url: str) -> int:
-    """Registers a predictive JINTRAC run for MAST-U that models no shot. Returns the collection id.
+    """Registers a predictive JINTRAC run for MAST-U that models no experiment. Returns the collection id.
 
-    A prediction models no real shot, so it gets no invented one: its outputs and
-    its bundle are registered on the device, and the bundle carries what the
+    A prediction models no real experiment, so it gets no invented one: its outputs and
+    its bundle are registered on the facility, and the bundle carries what the
     simulation simulated.
     """
     existing = find(
         client,
-        f"{base_url}/devices/mastu/collections",
-        scope="device",
+        f"{base_url}/facilities/mastu/collections",
+        scope="facility",
         name="jintrac-predictive-h-mode",
     )
     if existing:
@@ -927,7 +951,7 @@ def register_predictive_scenario(client: httpx.Client, base_url: str) -> int:
     dataset_ids = []
     for stem in ["equilibrium", "core_profiles", "summary"]:
         ds = client.post(
-            f"{base_url}/devices/mastu/datasets",
+            f"{base_url}/facilities/mastu/datasets",
             json={
                 "name": stem,
                 "title": f"JINTRAC Predictive {stem.replace('_', ' ').title()} (MAST-U)",
@@ -943,13 +967,13 @@ def register_predictive_scenario(client: httpx.Client, base_url: str) -> int:
         dataset_ids.append(ds.json()["id"])
 
     col = client.post(
-        f"{base_url}/devices/mastu/collections",
+        f"{base_url}/facilities/mastu/collections",
         json={
             "name": "jintrac-predictive-h-mode",
             "title": "JINTRAC Predictive H-mode Scenario (MAST-U)",
             "description": (
                 "A predictive JINTRAC run for a MAST-U H-mode scenario. It models no "
-                "discharge, so it belongs to the device rather than to a shot."
+                "discharge, so it belongs to the facility rather than to an experiment."
             ),
             "access_level": "public",
             "activity_id": activity_id,
@@ -1003,7 +1027,7 @@ def get_admin_headers(
 def seed_all(base_url: str, headers: dict[str, str]) -> dict:
     """Seed the whole catalogue. Idempotent, safe to call repeatedly. Returns a summary of IDs."""
     with httpx.Client(headers=headers, timeout=60.0) as client:
-        register_devices_and_shots(client, base_url)
+        register_facilities_and_experiments(client, base_url)
         register_mast_datasets(client, base_url)
         register_mast_geometry(client, base_url)
         register_mast_calibration(client, base_url)
@@ -1026,7 +1050,9 @@ def seed_all(base_url: str, headers: dict[str, str]) -> dict:
         predictive_id = register_predictive_scenario(client, base_url)
 
         eq_id = find(
-            client, f"{base_url}/devices/mast/shots/30421/datasets", name="equilibrium"
+            client,
+            f"{base_url}/facilities/mast/experiments/30421/datasets",
+            name="equilibrium",
         )[0]["id"]
 
     return {

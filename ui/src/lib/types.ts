@@ -1,15 +1,17 @@
-export interface Device {
+export interface Facility {
   name: string;
   title?: string;
   description?: string;
+  // The singular noun this facility's users use for an experiment, such as `shot`.
+  experiment_label: string;
   // Add other fields as per backend response
 }
 
-export interface Shot {
-  device_name: string;
-  id: string; // Changed from shot_id: number to match backend ShotRead model
-  shot_at?: string;
-  // Wall-clock instant of the shot's relative t=0. Provider-declared; never used
+export interface Experiment {
+  facility_name: string;
+  id: string; // Changed from experiment_id: number to match backend ExperimentRead model
+  started_at?: string;
+  // Wall-clock instant of the experiment's relative t=0. Provider-declared; never used
   // to convert an annotation's coordinates into another frame.
   t0_at?: string;
   description?: string;
@@ -93,8 +95,8 @@ export interface Dataset {
   id?: number;
   name: string;
   title?: string;
-  device_name?: string;
-  shot_id?: string;
+  facility_name?: string;
+  experiment_id?: string;
   url?: string;
   created_at?: string;
   publisher?: string;
@@ -130,7 +132,7 @@ export interface Dataset {
   applies_to?: Coverage;
   scientific_metadata?: ScientificProperty[];
   // Set on an annotation dataset: the property it localises. Its subject
-  // fixes the frame — subject_dataset, or else the shot it belongs to.
+  // fixes the frame — subject_dataset, or else the experiment it belongs to.
   annotates?: string | null;
   subject_dataset?: number | null;
   // Resolved reference versions, populated by ?include_geometry / ?include_calibration.
@@ -168,8 +170,8 @@ export interface Distribution {
 }
 
 export interface Coverage {
-  shots?: string[];
-  shot_ranges?: { from_shot: string; to_shot?: string | null }[];
+  experiments?: string[];
+  experiment_ranges?: { from_experiment: string; to_experiment?: string | null }[];
   date_ranges?: { from_date: string; to_date?: string | null }[];
 }
 
@@ -178,8 +180,8 @@ export interface Collection {
   name: string;
   title?: string;
   description?: string;
-  device_name?: string | null;
-  shot_id?: string | null;
+  facility_name?: string | null;
+  experiment_id?: string | null;
   access_level?: string;
   effective_access_level?: string;
   activity_id?: number | null;
@@ -224,8 +226,8 @@ export interface Source {
   id: number;
   name: string;
   description?: string;
-  // The device the source belongs to; absent for a global source.
-  device_name?: string | null;
+  // The facility the source belongs to; absent for a global source.
+  facility_name?: string | null;
   // How the source projects into the PROV-O graph. null = unclassified.
   kind?: SourceKind | null;
 }
@@ -257,8 +259,8 @@ export interface MemberDataset {
   '@id': string;
   '@type'?: string | string[];
   title?: unknown;
-  'fuel:device'?: unknown;
-  'fuel:shot'?: unknown;
+  'fuel:facility'?: unknown;
+  'fuel:experiment'?: unknown;
   'dcat:distribution'?: unknown;
   'prov:wasGeneratedBy'?: unknown;
   [term: string]: unknown;

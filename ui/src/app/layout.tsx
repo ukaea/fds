@@ -42,8 +42,8 @@ export default function RootLayout({
                     <span className="text-lg font-bold tracking-tight">Fusion Data Service</span>
                   </Link>
                   <div className="hidden md:flex items-center gap-8 text-sm font-medium text-muted-foreground">
-                    <Link href="/devices" className="hover:text-foreground transition-colors">
-                      Devices
+                    <Link href="/facilities" className="hover:text-foreground transition-colors">
+                      Facilities
                     </Link>
                     <Link href="/simulations" className="hover:text-foreground transition-colors">
                       Simulations
