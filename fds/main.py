@@ -3,8 +3,9 @@ from starlette.routing import Route
 
 from fds import __version__
 from fds.api.exception_handlers import add_exception_handlers
+from fds.api.explorer import add_explorer
 from fds.api.identifiers import router as identifier_router
-from fds.api.middleware import AuditMiddleware
+from fds.api.middleware import AuditMiddleware, NoStoreForTokens
 from fds.api.protected_resource import router as protected_resource_router
 from fds.api.v1 import (
     activity_router,
@@ -28,12 +29,20 @@ setup_logging()
 
 mcp_app = mcp.http_app(path="/mcp", stateless_http=True)
 
-app = FastAPI(title=config.app_name, version=__version__, lifespan=mcp_app.lifespan)
+app = FastAPI(
+    title=config.app_name,
+    version=__version__,
+    lifespan=mcp_app.lifespan,
+    docs_url=None,
+    redoc_url=None,
+)
 
 app.add_middleware(AuditMiddleware)
+app.add_middleware(NoStoreForTokens)
 setup_telemetry(app, engine)
 
 add_exception_handlers(app)
+add_explorer(app)
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")
@@ -59,6 +68,5 @@ v1.include_router(federation_router.router, prefix="/federation", tags=["federat
 app.include_router(identifier_router)
 app.include_router(protected_resource_router)
 app.include_router(v1)
-# A route rather than a mount: a mount answers /mcp with a redirect to /mcp/, which
-# not every MCP client follows.
+
 app.router.routes.append(Route("/mcp", RefuseInvalidTokens(mcp_app)))

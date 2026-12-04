@@ -1,5 +1,7 @@
 """The service is up, serves its API, and round-trips a resource."""
 
+import re
+
 import httpx2 as httpx
 import pytest
 
@@ -20,6 +22,18 @@ def test_openapi_describes_the_api(http_client: httpx.Client):
     response = http_client.get(f"{ROOT}/openapi.json")
     assert response.status_code == 200
     assert "/v1/devices/" in response.json()["paths"]
+
+
+def test_the_explorer_serves_its_own_files(http_client: httpx.Client):
+    page = http_client.get(f"{ROOT}/docs")
+    files = re.findall(r'(?:src|href)="([^"]*)"', page.text)
+
+    assert page.status_code == 200
+    assert [http_client.get(f"{ROOT}{path}").status_code for path in files] == [
+        200,
+        200,
+        200,
+    ]
 
 
 def test_public_metadata_is_readable_without_a_token(http_client: httpx.Client, device):

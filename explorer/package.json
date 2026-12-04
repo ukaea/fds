@@ -1,0 +1,8 @@
+{
+  "name": "explorer",
+  "private": true,
+  "description": "Swagger UI, which FDS serves for its OpenAPI explorer at /docs.",
+  "dependencies": {
+    "swagger-ui-dist": "^5.36.0"
+  }
+}

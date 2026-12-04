@@ -3,6 +3,7 @@ from time import perf_counter
 from typing import Any
 
 import structlog
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from fds.core.context import (
@@ -13,7 +14,10 @@ from fds.core.context import (
 
 logger = structlog.get_logger("fds.audit")
 
-SKIP_PATHS = frozenset({"/health", "/docs", "/redoc", "/openapi.json"})
+# Requests that read no records: the liveness probe, the OpenAPI document, and
+# the explorer with its files.
+SKIP_PATHS = frozenset({"/health", "/docs", "/openapi.json"})
+SKIP_PREFIX = "/docs/assets/"
 
 
 def route_template(scope: Scope) -> str | None:
@@ -62,7 +66,12 @@ class AuditMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope.get("path", "") in SKIP_PATHS:
+        path = scope.get("path", "")
+        if (
+            scope["type"] != "http"
+            or path in SKIP_PATHS
+            or path.startswith(SKIP_PREFIX)
+        ):
             await self.app(scope, receive, send)
             return
 
@@ -97,6 +106,30 @@ class AuditMiddleware:
                     **drain_restricted_access(),
                     **drain_restricted_summarised(),
                 )
+
+
+class NoStoreForTokens:
+    """Marks every answer to a request that carries a token ``no-store``.
+
+    Such an answer can hold restricted records, and a browser would otherwise
+    keep it on disk for whoever uses the machine next. Anonymous answers hold
+    only public records and are left as they are.
+    """
+
+    def __init__(self, app: ASGIApp, /) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or "authorization" not in Headers(scope=scope):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_no_store(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["cache-control"] = "no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_no_store)
 
 
 def _content_length(headers: Iterable[tuple[bytes, bytes]]) -> int | None:
