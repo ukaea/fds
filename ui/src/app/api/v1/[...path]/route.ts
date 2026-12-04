@@ -95,8 +95,13 @@ async function proxyRequest(request: NextRequest) {
 
     // FDS answers some routes in JSON or JSON-LD by the Accept header. Keep the
     // JSON-LD media type it chose, and its Vary, so that a cache keeps the two
-    // answers apart.
+    // answers apart. Keep its Cache-Control too: it marks an answer to a
+    // signed-in request no-store, since that can hold restricted records.
     const answerHeaders = new Headers();
+    const cacheControl = response.headers.get('cache-control');
+    if (cacheControl) {
+      answerHeaders.set('cache-control', cacheControl);
+    }
     const vary = response.headers.get('vary');
     if (vary) {
       answerHeaders.set('vary', vary);

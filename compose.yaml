@@ -126,6 +126,8 @@ services:
       - "3000:3000"
     environment:
       - BACKEND_URL=http://fds:8000
+      # The store the example datasets' data is in, which their pages plot.
+      - STORAGE_ORIGINS=https://s3.echo.stfc.ac.uk
       - AUTH_TRUST_HOST=true
       - AUTH_URL=http://localhost:3000
       - AUTH_SECRET=demo-secret-change-me

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Database, ExternalLink, FileCode } from 'lucide-react';
 import { fetcher, API_BASE } from '@/lib/api';
+import { isHttp } from '@/lib/links';
 import {
   ActivitySummary,
   ActivityType,
@@ -82,8 +83,10 @@ export function MemberDatasetCard({
   const [distribution] = nodes(dataset['dcat:distribution']);
 
   return (
+    // The address comes from another catalogue, so it is a link only if it is
+    // an http or https one.
     <a
-      href={dataset['@id']}
+      href={isHttp(dataset['@id']) ? dataset['@id'] : undefined}
       target="_blank"
       rel="noopener noreferrer"
       className="card p-6 block hover:border-primary/50 transition-colors"

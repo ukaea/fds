@@ -14,9 +14,11 @@ export default defineConfig({
       // is ever fetched from it.
       AUTH_KEYCLOAK_ISSUER: 'http://localhost:8080/realms/fds',
     },
-    // A test that sets an environment variable of its own leaves it behind
-    // for no other test.
+    // A test that sets an environment variable, replaces a global or watches a
+    // function leaves it behind for no other test.
     unstubEnvs: true,
+    unstubGlobals: true,
+    restoreMocks: true,
     // next-auth imports `next/server` without the `.js` that Node's own
     // loader needs. Next's bundler resolves it, and so does Vite's, once
     // next-auth goes through Vite rather than straight to Node.

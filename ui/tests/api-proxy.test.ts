@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { expect, test, vi } from 'vitest';
 
-import { DELETE, PATCH, POST, PUT } from '@/app/api/v1/[...path]/route';
+import { DELETE, GET, PATCH, POST, PUT } from '@/app/api/v1/[...path]/route';
 
 test.each([
   ['POST', POST],
@@ -40,4 +40,19 @@ test('the proxy refuses every write when it does not know its own address', asyn
   );
 
   expect(response.status).toBe(403);
+});
+
+test('the proxy passes on the Cache-Control FDS sends', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response('[]', {
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      }),
+    ),
+  );
+
+  const response = await GET(new NextRequest('http://localhost:3000/api/v1/devices'));
+
+  expect(response.headers.get('cache-control')).toBe('no-store');
 });

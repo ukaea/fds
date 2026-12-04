@@ -1,3 +1,4 @@
+import re
 import uuid
 
 import httpx2 as httpx
@@ -35,3 +36,20 @@ def test_the_ui_passes_on_a_write_from_its_own_pages(http_client: httpx.Client, 
 
     # FDS's answer to a write from someone not signed in, so the UI forwarded it.
     assert response.status_code == 401, response.text
+
+
+def test_each_page_gets_a_fresh_nonce(http_client: httpx.Client, ui_url):
+    first = http_client.get(f"{ui_url}/datasets")
+    second = http_client.get(f"{ui_url}/datasets")
+    policy = first.headers["content-security-policy-report-only"]
+    (nonce,) = set(re.findall(r"'nonce-([^']+)'", policy))
+
+    assert f'nonce="{nonce}"' in first.text
+    assert second.headers["content-security-policy-report-only"] != policy
+
+
+def test_the_ui_does_not_name_its_server_software(http_client: httpx.Client, ui_url):
+    response = http_client.get(f"{ui_url}/datasets")
+
+    assert response.status_code == 200
+    assert "x-powered-by" not in response.headers

@@ -49,6 +49,16 @@ The UI forwards a write to FDS only when it comes from one of its own pages, whi
 by that address; without it, the UI refuses every write. It also keeps each person's access token
 on the server, in the encrypted session cookie, and never hands it to the page.
 
+A dataset's page in the reference UI plots its data, which the browser reads straight from the
+object store. List in the UI's `STORAGE_ORIGINS` the address of every object store holding data
+people should be able to plot, separated by spaces, such as `https://s3.echo.stfc.ac.uk`. The UI's
+Content-Security-Policy lets a dataset's page connect to those stores and to no other site. A
+dataset in a store left out still offers its download and the code to open it, but is not plotted.
+
+The policy is sent report-only for now, so a store left out is reported rather than refused.
+Browsers send their reports to the UI at `/api/csp-report`, which logs each as one line beginning
+`[CSP]`. A report naming a store means it is missing from `STORAGE_ORIGINS`.
+
 Each carries four kinds of tag:
 
 | Tag | Moves? | Use it for |
