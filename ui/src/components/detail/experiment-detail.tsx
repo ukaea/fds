@@ -79,7 +79,7 @@ function CollectionSection({ collection }: { collection: Collection }) {
 
 function experimentErrorMessage(error: unknown, facilityLabel: string, experimentLabel: string): string {
   const status = error instanceof FetchError ? error.status : undefined;
-  if (status === 404) return `No ${experimentLabel} with this ID on ${facilityLabel}.`;
+  if (status === 404) return `There is no ${experimentLabel} with this ID on ${facilityLabel}.`;
   if (status === 401 || status === 403) return `This ${experimentLabel} is restricted. Sign in with an account that has access to it.`;
   return `Something went wrong loading this ${experimentLabel}. Try again in a moment.`;
 }

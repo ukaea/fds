@@ -400,7 +400,7 @@ async def test_records_have_addresses_a_client_can_read():
     ]
 
 
-async def test_typing_an_experiment_address_suggests_that_facilities_experiments():
+async def test_typing_an_experiment_address_suggests_that_facility_experiments():
     fds = FakeFDS(
         {
             "/v1/facilities/mast/experiments": (

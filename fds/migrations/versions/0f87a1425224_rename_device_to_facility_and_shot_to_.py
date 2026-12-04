@@ -132,29 +132,34 @@ def _rename_coverage_keys(
     old: tuple[str, str, str, str], new: tuple[str, str, str, str]
 ) -> None:
     """Rename the keys of every dataset's coverage. Each tuple names the list of
-    records, the list of ranges, and a range's two ends. A key that is absent
-    stays absent."""
+    records, the list of ranges, and a range's two ends. Only the keys change:
+    a key that is absent stays absent, and every value, null or an empty list
+    included, is kept as it is."""
     records, ranges, start, end = old
     new_records, new_ranges, new_start, new_end = new
+
+    def renamed(value: str, key: str, new_key: str) -> str:
+        return f"""(
+            ({value} - '{key}')
+            || CASE WHEN {value} ? '{key}'
+                    THEN jsonb_build_object('{new_key}', {value} -> '{key}')
+                    ELSE '{{}}' END
+        )"""
+
+    each_range = renamed(renamed('r', start, new_start), end, new_end)
     op.execute(f"""
         UPDATE dataset
-        SET applies_to = (applies_to - '{records}' - '{ranges}') || jsonb_strip_nulls(
-            jsonb_build_object(
-                '{new_records}', applies_to -> '{records}',
-                '{new_ranges}', (
-                    SELECT jsonb_agg(
-                        jsonb_build_object(
-                            '{new_start}', r -> '{start}', '{new_end}', r -> '{end}'
-                        )
-                        ORDER BY i
-                    )
-                    FROM jsonb_array_elements(
-                        CASE WHEN jsonb_typeof(applies_to -> '{ranges}') = 'array'
-                             THEN applies_to -> '{ranges}' ELSE '[]' END
-                    ) WITH ORDINALITY AS t (r, i)
-                )
-            )
-        )
+        SET applies_to = {renamed("applies_to", records, new_records)}
+            - '{ranges}'
+            || CASE WHEN jsonb_typeof(applies_to -> '{ranges}') = 'array'
+                    THEN jsonb_build_object('{new_ranges}', COALESCE((
+                        SELECT jsonb_agg({each_range} ORDER BY i)
+                        FROM jsonb_array_elements(applies_to -> '{ranges}')
+                            WITH ORDINALITY AS t (r, i)
+                    ), '[]'))
+                    WHEN applies_to ? '{ranges}'
+                    THEN jsonb_build_object('{new_ranges}', applies_to -> '{ranges}')
+                    ELSE '{{}}' END
         WHERE jsonb_typeof(applies_to) = 'object'
     """)
 

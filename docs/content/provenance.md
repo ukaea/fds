@@ -58,7 +58,7 @@ Instrument:  thomson-scattering (kind=instrument → an Entity)
 Activities:  acquisition                     analysis
 Entities:    raw_thomson                     T_e_profile
 
-raw_thomson  wasGeneratedBy  acquisition   (which used the thomson facility, role=instrument)
+raw_thomson  wasGeneratedBy  acquisition   (which used the thomson device, role=instrument)
 T_e_profile  wasGeneratedBy  analysis      (which used raw_thomson, role=input)
 analysis     wasAssociatedWith  thomson-analysis (role=executor)
                               + intershot-scheduler (role=orchestrator)

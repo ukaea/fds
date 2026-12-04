@@ -290,6 +290,6 @@ Facility: mast
     ├── Dataset: magnetics      (calibrated IDS)
     ├── Dataset: thomson_scattering
     ├── … (10 more IDS datasets)
-    └── Collection: shot-data
+    └── Collection: experiment-data
         └── (all 13 IDS datasets above)
 ```

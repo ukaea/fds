@@ -45,7 +45,7 @@ def test_create_experiment_as_facility_writer(
     app.dependency_overrides.pop(get_token_claims, None)
 
 
-def test_create_experiment_as_another_facilities_writer(
+def test_create_experiment_as_another_facility_writer(
     test_client: TestClient,
     session: Session,
     admin_user: AuthenticatedUser,

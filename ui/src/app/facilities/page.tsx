@@ -185,7 +185,7 @@ export default function FacilitiesPage() {
                    <div>
                      <h3 className="text-xl font-semibold text-foreground mb-2">No Facilities Registered Yet</h3>
                      <p className="text-muted-foreground mb-6">
-                       Get started by registering your first facility. A facility is a machine that data is measured on or simulated for, such as a tokamak.
+                       Get started by registering your first facility. A facility is whatever holds your experiments: a tokamak, a test rig, a materials test facility.
                      </p>
                    </div>
                    <button

@@ -190,7 +190,7 @@ def test_only_fds_admin_sets_write_roles(
 
 
 @pytest.mark.usefixtures("mast")
-def test_an_experiments_write_roles_replace_its_facilities(
+def test_an_experiments_write_roles_replace_its_facility_roles(
     session: Session, admin_user: AuthenticatedUser
 ):
     ExperimentService(session).create(
@@ -253,7 +253,7 @@ def test_a_restricted_source_is_hidden(session: Session, admin_user: Authenticat
 
 
 @pytest.mark.usefixtures("mast")
-def test_a_source_uses_its_facilities_lists(session: Session):
+def test_a_source_uses_its_facility_lists(session: Session):
     sources = SourceService(session)
     thomson = sources.create(
         SourceCreate(name="thomson", kind=SourceKind.INSTRUMENT, facility_name="MAST"),
