@@ -29,9 +29,9 @@ dependencies = [
     "cryptography>=50.0.2",
     "sqlmodel>=0.0.50",
     "structlog>=26.1.0",
-    "opentelemetry-api>=1.45.2",
+    "opentelemetry-api>=1.45.3",
     "pyld>=3.3.0",
-    "httpx2>=2.16.2",
+    "httpx2>=2.17.0",
     "fastmcp>=4.2.6",
 ]
 
@@ -43,7 +43,7 @@ Issues = "https://github.com/ukaea/fds/issues"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.44.14",
+    "boto3>=1.44.17",
 ]
 gcs = [
     "google-auth>=2.63.1",
@@ -51,10 +51,10 @@ gcs = [
 ]
 azure = [
     "azure-storage-blob>=12.31.1",
-    "azure-identity>=1.27.0",
+    "azure-identity>=1.27.1",
 ]
 otel = [
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
     "opentelemetry-instrumentation-fastapi>=0.65b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.65b0",
     "opentelemetry-sdk>=1.44.0",
