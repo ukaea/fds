@@ -1,6 +1,11 @@
+from collections.abc import Generator
+from datetime import UTC, datetime
+from typing import Any
+
 import pytest
 from sqlmodel import Session
 
+from fds.auth.security import get_token_claims
 from fds.main import app
 from fds.models.activity import (
     ActivityAgentInput,
@@ -16,6 +21,7 @@ from fds.models.dataset import (
     GeneratedDatasetCreate,
 )
 from fds.models.device import DeviceCreate
+from fds.models.file_access import S3Credentials
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
@@ -27,7 +33,7 @@ from fds.services.dataset_service import DatasetService
 from fds.services.device_service import DeviceService
 from fds.services.shot_service import ShotService
 from fds.services.source_service import SourceService
-from tests.conftest import request_line
+from tests.conftest import changes, request_line
 
 # Routes that serve none of this catalogue's records. The federation routes
 # answer with what other catalogues return to an anonymous request.
@@ -52,6 +58,16 @@ READ_PATHS = [
     if "get" in operations
     and path not in SERVES_NO_RECORDS
     and path not in IDS_ONLY_PATHS
+]
+
+# Requesting storage credentials is a POST that saves nothing, so it is tested
+# as a read below.
+WRITE_ROUTES = [
+    (method.upper(), path)
+    for path, operations in app.openapi()["paths"].items()
+    for method in operations
+    if method in ("post", "put", "patch", "delete")
+    and path != "/v1/file-access/credentials"
 ]
 
 
@@ -281,3 +297,208 @@ def test_caller_without_a_role_is_refused_the_ids(
     response = test_client.get(filled(path, catalogue), headers=non_admin_user_token)
 
     assert response.status_code in (401, 403, 404)
+
+
+@pytest.fixture
+def storage(mock_credential_provider):
+    """A store that issues credentials for both of the catalogue's data files,
+    whoever FDS asks for them."""
+    credentials = S3Credentials(
+        access_key_id="key",
+        secret_access_key="secret",
+        session_token="token",
+        expiration=datetime(2099, 1, 1, tzinfo=UTC),
+    )
+    mock_credential_provider.generate_credentials.return_value = {
+        "s3://divertor-study/temperature.nc": credentials,
+        "s3://divertor-study/heat-flux.nc": credentials,
+    }
+
+
+def test_admin_is_issued_credentials_for_the_restricted_data(
+    test_client, admin_user_token, catalogue, storage
+):
+    response = test_client.post(
+        "/v1/file-access/credentials",
+        json={"device_name": "tokamak", "shot_id": "30420"},
+        headers=admin_user_token,
+    )
+
+    assert response.status_code == 200
+    assert "divertor" in response.text
+
+
+def test_anonymous_caller_is_issued_no_credentials(test_client, catalogue, storage):
+    response = test_client.post(
+        "/v1/file-access/credentials",
+        json={"device_name": "tokamak", "shot_id": "30420"},
+    )
+
+    assert response.status_code in (200, 401, 403, 404)
+    assert "divertor" not in response.text
+
+
+def test_caller_without_a_role_is_issued_no_credentials(
+    test_client, non_admin_user_token, catalogue, storage
+):
+    response = test_client.post(
+        "/v1/file-access/credentials",
+        json={"device_name": "tokamak", "shot_id": "30420"},
+        headers=non_admin_user_token,
+    )
+
+    assert response.status_code in (200, 401, 403, 404)
+    assert "divertor" not in response.text
+
+
+@pytest.fixture
+def write_requests(catalogue: dict[str, str]) -> dict[tuple[str, str], dict[str, Any]]:
+    """The body or query a write route needs, for each route that needs one: a
+    POST that creates a record, whose body says what to create and where, and a
+    route that requires a query. Every other write route names its record in
+    its path and is sent an empty body."""
+    return {
+        ("POST", "/v1/devices/"): {"json": {"name": "stellarator"}},
+        ("POST", "/v1/devices/{device_name}/sources"): {
+            "json": {"name": "neutron-transport", "kind": "software"}
+        },
+        ("POST", "/v1/devices/{device_name}/shots"): {"json": {"id": "30422"}},
+        ("POST", "/v1/sources/"): {
+            "json": {
+                "name": "neutron-transport",
+                "kind": "software",
+                "device_name": "tokamak",
+            }
+        },
+        ("POST", "/v1/activities/"): {
+            "json": {
+                "source_id": int(catalogue["sources/{id}"]),
+                "activity_type": "analysis",
+            }
+        },
+        ("POST", "/v1/activities/{activity_id}/agents/{source_id}"): {
+            "params": {"role": "orchestrator"}
+        },
+        ("POST", "/v1/datasets"): {
+            "json": {
+                "name": "neutron-yield",
+                "device_name": "tokamak",
+                "shot_id": "30420",
+            }
+        },
+        ("POST", "/v1/devices/{device_name}/datasets"): {
+            "json": {"name": "neutron-yield"}
+        },
+        ("POST", "/v1/devices/{device_name}/shots/{shot_id}/datasets"): {
+            "json": {"name": "neutron-yield"}
+        },
+        ("POST", "/v1/datasets/{dataset_id}/derivations"): {
+            "json": {"source_label": "neutron-camera"}
+        },
+        ("POST", "/v1/datasets/{dataset_id}/distributions"): {
+            "json": {"url": "s3://mirror/heat-flux.nc", "format": "NetCDF-4"}
+        },
+        ("POST", "/v1/collections"): {
+            "json": {
+                "name": "neutron-analysis",
+                "device_name": "tokamak",
+                "shot_id": "30420",
+            }
+        },
+        ("POST", "/v1/devices/{device_name}/collections"): {
+            "json": {"name": "neutron-analysis"}
+        },
+        ("POST", "/v1/devices/{device_name}/shots/{shot_id}/collections"): {
+            "json": {"name": "neutron-analysis"}
+        },
+    }
+
+
+def test_write_requests_cover_each_route_that_needs_a_body_or_query(write_requests):
+    operations = app.openapi()["paths"]
+    creates = {
+        (method, path)
+        for method, path in WRITE_ROUTES
+        if method == "POST" and "requestBody" in operations[path]["post"]
+    }
+    queries = {
+        (method, path)
+        for method, path in WRITE_ROUTES
+        for parameter in operations[path][method.lower()].get("parameters", [])
+        if parameter["in"] == "query" and parameter.get("required")
+    }
+
+    assert set(write_requests) == creates | queries
+
+
+@pytest.fixture
+def reader_token() -> Generator[dict[str, str], None, None]:
+    """A caller holding ``tokamak-read``, who may read the catalogue but not
+    change it."""
+    claims = {
+        "sub": "test-reader",
+        "scp": "tokamak-read",
+        "iss": "https://test-idp.com",
+    }
+    app.dependency_overrides[get_token_claims] = lambda: claims
+    yield {"Authorization": "Bearer fake-reader-token"}
+    app.dependency_overrides.pop(get_token_claims, None)
+
+
+@pytest.mark.parametrize(("method", "path"), WRITE_ROUTES)
+def test_anonymous_caller_writes_nothing(
+    method, path, test_client, catalogue, write_requests, log_lines
+):
+    # Clear the lines logged while the catalogue was built.
+    log_lines()
+
+    response = test_client.request(
+        method,
+        filled(path, catalogue),
+        **write_requests.get((method, path), {"json": {}}),
+    )
+
+    assert response.status_code == 401
+    assert changes(log_lines()) == []
+
+
+@pytest.mark.parametrize(("method", "path"), WRITE_ROUTES)
+def test_caller_without_a_role_writes_nothing(
+    method,
+    path,
+    test_client,
+    non_admin_user_token,
+    catalogue,
+    write_requests,
+    log_lines,
+):
+    # Clear the lines logged while the catalogue was built.
+    log_lines()
+
+    response = test_client.request(
+        method,
+        filled(path, catalogue),
+        headers=non_admin_user_token,
+        **write_requests.get((method, path), {"json": {}}),
+    )
+
+    assert response.status_code == 403
+    assert changes(log_lines()) == []
+
+
+@pytest.mark.parametrize(("method", "path"), WRITE_ROUTES)
+def test_caller_who_may_only_read_writes_nothing(
+    method, path, test_client, reader_token, catalogue, write_requests, log_lines
+):
+    # Clear the lines logged while the catalogue was built.
+    log_lines()
+
+    response = test_client.request(
+        method,
+        filled(path, catalogue),
+        headers=reader_token,
+        **write_requests.get((method, path), {"json": {}}),
+    )
+
+    assert response.status_code == 403
+    assert changes(log_lines()) == []

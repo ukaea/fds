@@ -267,6 +267,16 @@ def request_line(lines: list[dict]) -> dict:
     return line
 
 
+def changes(lines: list[dict]) -> list[dict]:
+    """The audit trail's lines among ``lines`` for records created, changed or
+    deleted. FDS writes one for each once it is saved."""
+    return [
+        line
+        for line in lines
+        if line.get("logger") == "fds.audit" and "operation" in line
+    ]
+
+
 def resource(document: dict) -> dict:
     """The resource node of a served JSON-LD document, without FDS's record of it."""
     return next(
