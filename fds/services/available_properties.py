@@ -31,7 +31,7 @@ MAX_VALUES_LIMIT = 200
 # Above this share of distinct-values-per-record a name is prose, not a
 # vocabulary: its values are written for one record rather than classifying it.
 # `objective` has 100-character values but repeats each ~12 times, so it is a
-# vocabulary; `postshot_comment` is near-unique per shot, so it is not. Length
+# vocabulary; `postshot_comment` is near-unique per experiment, so it is not. Length
 # misfiles the first; this does not.
 PROSE_RATIO = 0.5
 
@@ -49,7 +49,7 @@ def infer_kind(distinct_values: int, records: int, numeric: bool) -> MetadataKin
     the correct way to store them. A handful of repeated values is a vocabulary
     whether or not those values are numbers.
 
-    ``records`` guards the ratio rather than the count: on a twenty-shot device
+    ``records`` guards the ratio rather than the count: on a twenty-experiment facility
     a measurement has twenty distinct values, under any sane cap, and only the
     fact that they never repeat tells them apart from a vocabulary.
     """
@@ -76,16 +76,16 @@ def available_properties(
 
     Knows nothing about who is asking. The caller supplies every restriction,
     including the one limiting the scope to records the user may read, which is
-    what lets this serve Shot and Dataset alike.
+    what lets this serve Experiment and Dataset alike.
 
-    Aggregates rather than listings: a device's shots hold tens of thousands of
+    Aggregates rather than listings: a facility's experiments hold tens of thousands of
     distinct values between them and none of them need to leave the database to
     be counted.
 
     ``conditions`` are the parsed property filters that ``where`` was built
     from. They decide which group entries are summarised: with a filter on
     ``nbi.beam.source:SW``, the values reported for ``nbi.beam.power`` are the
-    SW beam's alone, not those of every beam on the same shot.
+    SW beam's alone, not those of every beam on the same experiment.
 
     A property is left out when every record in scope has the same single value
     for it, because picking that value would not narrow anything.
@@ -100,9 +100,9 @@ def available_properties(
     total = session.exec(select(func.count()).select_from(model).where(*where)).one()
 
     rows, of_record = property_rows(model)
-    # Counting records, not entries: one shot annotated twice under the same
+    # Counting records, not entries: one experiment annotated twice under the same
     # name is one record. Counting each record's first row under a path is much
-    # quicker than counting DISTINCT over Shot's composite key, which compares
+    # quicker than counting DISTINCT over Experiment's composite key, which compares
     # row values.
     first = func.row_number().over(partition_by=[col(rows.path), *record_columns(rows)])
     looked_at = (

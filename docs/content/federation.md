@@ -4,7 +4,7 @@ FDS can search other catalogues as well as its own. When a search arrives, FDS a
 
 Whoever runs FDS chooses the members (see [Operations](operations.md#federation)). So far a member can be another FDS, recent enough to answer its dataset listings in JSON-LD.
 
-In the reference UI, a shot's page lists the datasets each member holds on that shot, and the Simulations page lists each member's simulated datasets with the page's filters. Both come after this FDS's own datasets, member by member, and each card opens the dataset in its own catalogue.
+In the reference UI, an experiment's page lists the datasets each member holds on that experiment, and the Simulations page lists each member's simulated datasets with the page's filters. Both come after this FDS's own datasets, member by member, and each card opens the dataset in its own catalogue.
 
 ## Asking the members
 
@@ -13,17 +13,17 @@ The federated listings follow FDS's own dataset listings, under `/v1/federation`
 ```http
 GET /v1/federation/members
 GET /v1/federation/datasets
-GET /v1/federation/devices/{device}/datasets
-GET /v1/federation/devices/{device}/shots/{shot_id}/datasets
+GET /v1/federation/facilities/{facility}/datasets
+GET /v1/federation/facilities/{facility}/experiments/{experiment_id}/datasets
 ```
 
-Each takes the filters and paging of the dataset listing it follows, and each member applies them to its own records. For example, to ask every member for the simulated datasets on MAST shot 30421:
+Each takes the filters and paging of the dataset listing it follows, and each member applies them to its own records. For example, to ask every member for the simulated datasets on MAST experiment 30421:
 
 ```http
-GET /v1/federation/devices/mast/shots/30421/datasets?activity_type=simulation
+GET /v1/federation/facilities/mast/experiments/30421/datasets?activity_type=simulation
 ```
 
-`offset` and `limit` page through each member's datasets separately. `activity_id` and the `include_*` options are not offered, since they refer to records in this FDS. A member that has no such device or shot answers with no datasets.
+`offset` and `limit` page through each member's datasets separately. `activity_id` and the `include_*` options are not offered, since they refer to records in this FDS. A member that has no such facility or experiment answers with no datasets.
 
 ## The answer
 
@@ -39,8 +39,8 @@ GET /v1/federation/devices/mast/shots/30421/datasets?activity_type=simulation
           "@id": "https://fds.example.org/datasets/51",
           "@type": "dcat:Dataset",
           "title": "Core profiles",
-          "fuel:device": "mast",
-          "fuel:shot": "30421",
+          "fuel:facility": "mast",
+          "fuel:experiment": "30421",
           "prov:wasGeneratedBy": { "...": "..." }
         }
       ]

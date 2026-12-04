@@ -31,7 +31,7 @@ export function activityDate(activity?: ActivitySummary | null): string | null {
 }
 
 // What the badge says about an Activity. A measurement's source is the
-// acquisition system and its date is the shot's, neither of which tells a reader
+// acquisition system and its date is the experiment's, neither of which tells a reader
 // anything, so a measurement is given only its label.
 function describe(type: ActivityType, activity: ActivitySummary) {
   const measured = type === 'measurement';
@@ -47,7 +47,7 @@ function describe(type: ActivityType, activity: ActivitySummary) {
  * How a record came about: measured, analysed or simulated, by which code, and
  * when it ran.
  *
- * One shot can hold several datasets with the same name, such as a reconstructed
+ * One experiment can hold several datasets with the same name, such as a reconstructed
  * equilibrium and the equilibria of two simulation runs, and this is what tells
  * their cards apart. Two Activities of the same code at the same version differ only in
  * when they ran, so the start date is shown as well.

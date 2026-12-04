@@ -5,25 +5,25 @@ from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
-from fds.models.coverage import Coverage, ShotRange
+from fds.models.coverage import Coverage, ExperimentRange
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.activity_service import ActivityService
 from fds.services.annotation_service import AnnotationService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.jsonld import map_dataset_to_dcat, map_shot_to_dcat
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
+from fds.services.jsonld import map_dataset_to_dcat, map_experiment_to_dcat
 from tests.conftest import resource
 
-_SHOT_AT = datetime(2016, 8, 3, 14, 32, tzinfo=UTC)
+_STARTED_AT = datetime(2016, 8, 3, 14, 32, tzinfo=UTC)
 
 
-@pytest.fixture(name="shot_service")
-def _shot_service(session: Session) -> ShotService:
-    return ShotService(session)
+@pytest.fixture(name="experiment_service")
+def _experiment_service(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 @pytest.fixture(name="dataset_service")
@@ -42,7 +42,7 @@ def _make_public_dataset(
         DatasetCreate(
             name=name,
             level=level,
-            device_name="DEV",
+            facility_name="DEV",
             access_level=AccessLevel.PUBLIC,
             **fields,
         ),
@@ -56,7 +56,7 @@ def _make_team_dataset(
     return dataset_service.create(
         DatasetCreate(
             name=name,
-            device_name="DEV",
+            facility_name="DEV",
             access_level=AccessLevel.RESTRICTED,
             read_roles=["dev_team"],
             **fields,
@@ -66,41 +66,48 @@ def _make_team_dataset(
 
 
 def _scene(session: Session, admin_user: AuthenticatedUser) -> dict:
-    """A device, a shot, a signal dataset, and one annotation attached to each
-    of the dataset, the shot and the device."""
+    """A facility, an experiment, a signal dataset, and one annotation attached to each
+    of the dataset, the experiment and the facility."""
     dataset_service = DatasetService(session)
-    shot_service = ShotService(session)
-    DeviceService(session).create(DeviceCreate(name="DEV"), user=admin_user)
-    shot_service.create(
-        ShotCreate(id="100", device_name="DEV", shot_at=_SHOT_AT), user=admin_user
+    experiment_service = ExperimentService(session)
+    FacilityService(session).create(FacilityCreate(name="DEV"), user=admin_user)
+    experiment_service.create(
+        ExperimentCreate(id="100", facility_name="DEV", started_at=_STARTED_AT),
+        user=admin_user,
     )
-    shot_service.create(ShotCreate(id="500", device_name="DEV"), user=admin_user)
+    experiment_service.create(
+        ExperimentCreate(id="500", facility_name="DEV"), user=admin_user
+    )
 
     signal = _make_public_dataset(
-        dataset_service, admin_user, "camera", shot_id="100", level=1
+        dataset_service, admin_user, "camera", experiment_id="100", level=1
     )
     return {
         "signal": signal,
-        # dataset frame: subject is a specific dataset (lives in the shot too)
+        # dataset frame: subject is a specific dataset (lives in the experiment too)
         "dataset_frame": _make_public_dataset(
             dataset_service,
             admin_user,
             "ufo-mask",
-            shot_id="100",
+            experiment_id="100",
             annotates="ufo",
             subject_dataset=signal.id,
         ),
-        # shot frame: belongs to the shot, no dataset subject
-        "shot_frame": _make_public_dataset(
-            dataset_service, admin_user, "elm-times", shot_id="100", annotates="elm"
+        # experiment frame: belongs to the experiment, no dataset subject
+        "experiment_frame": _make_public_dataset(
+            dataset_service,
+            admin_user,
+            "elm-times",
+            experiment_id="100",
+            annotates="elm",
         ),
-        # device frame: device-level, coverage includes shot 100
-        "device_frame": _make_public_dataset(
+        # facility frame: facility-level, coverage includes experiment 100
+        "facility_frame": _make_public_dataset(
             dataset_service,
             admin_user,
             "deadregion",
             annotates="deadregion",
-            applies_to=Coverage(shots=["100"]),
+            applies_to=Coverage(experiments=["100"]),
         ),
     }
 
@@ -113,29 +120,33 @@ def test_dataset_frame_resolves_on_its_dataset(session, admin_user):
     assert [a.name for a in annotations] == ["ufo-mask"]
 
 
-def test_shot_frame_and_device_frame_resolve_on_the_shot(
-    shot_service, session, admin_user
+def test_experiment_frame_and_facility_frame_resolve_on_the_experiment(
+    experiment_service, session, admin_user
 ):
     _scene(session, admin_user)
-    shot = shot_service.get(("DEV", "100"))
-    [annotations] = AnnotationService(session).for_shots([shot], user=admin_user)
+    experiment = experiment_service.get(("DEV", "100"))
+    [annotations] = AnnotationService(session).for_experiments(
+        [experiment], user=admin_user
+    )
     names = {a.name for a in annotations}
     assert names == {"elm-times", "deadregion"}
-    # No cross-surfacing: the dataset-frame annotation does not leak into shot frame.
+    # No cross-surfacing: the dataset-frame annotation does not leak into experiment frame.
     assert "ufo-mask" not in names
 
 
-def test_device_frame_coverage_excludes_uncovered_shot(
-    shot_service, session, admin_user
+def test_facility_frame_coverage_excludes_uncovered_experiment(
+    experiment_service, session, admin_user
 ):
     _scene(session, admin_user)
-    shot = shot_service.get(("DEV", "500"))
-    # 500 is not covered by the dead-region and has no shot-frame annotation.
-    assert AnnotationService(session).for_shots([shot], user=admin_user) == [[]]
+    experiment = experiment_service.get(("DEV", "500"))
+    # 500 is not covered by the dead-region and has no experiment-frame annotation.
+    assert AnnotationService(session).for_experiments(
+        [experiment], user=admin_user
+    ) == [[]]
 
 
 def test_a_replaced_annotation_is_left_out(
-    dataset_service, shot_service, session, admin_user
+    dataset_service, experiment_service, session, admin_user
 ):
     scene = _scene(session, admin_user)
     correction = ActivityService(session).create(
@@ -145,14 +156,14 @@ def test_a_replaced_annotation_is_left_out(
         dataset_service,
         admin_user,
         "elm-times",
-        shot_id="100",
+        experiment_id="100",
         annotates="elm",
         activity_id=correction.id,
-        replaces=[scene["shot_frame"].id],
+        replaces=[scene["experiment_frame"].id],
     )
 
-    [annotations] = AnnotationService(session).for_shots(
-        [shot_service.get(("DEV", "100"))], user=admin_user
+    [annotations] = AnnotationService(session).for_experiments(
+        [experiment_service.get(("DEV", "100"))], user=admin_user
     )
 
     elm = [a for a in annotations if a.name == "elm-times"]
@@ -160,7 +171,7 @@ def test_a_replaced_annotation_is_left_out(
 
 
 def test_an_annotation_stays_for_a_reader_who_cannot_read_its_replacement(
-    dataset_service, shot_service, session, admin_user
+    dataset_service, experiment_service, session, admin_user
 ):
     scene = _scene(session, admin_user)
     correction = ActivityService(session).create(
@@ -170,24 +181,24 @@ def test_an_annotation_stays_for_a_reader_who_cannot_read_its_replacement(
         DatasetCreate(
             name="elm-times",
             level=2,
-            device_name="DEV",
-            shot_id="100",
+            facility_name="DEV",
+            experiment_id="100",
             annotates="elm",
             access_level=AccessLevel.RESTRICTED,
             activity_id=correction.id,
-            replaces=[scene["shot_frame"].id],
+            replaces=[scene["experiment_frame"].id],
         ),
         user=admin_user,
     )
-    shot = shot_service.get(("DEV", "100"))
+    experiment = experiment_service.get(("DEV", "100"))
 
-    as_public = shot_service.to_read_model(shot, include_annotations=True)
-    as_admin = shot_service.to_read_model(
-        shot, include_annotations=True, user=admin_user
+    as_public = experiment_service.to_read_model(experiment, include_annotations=True)
+    as_admin = experiment_service.to_read_model(
+        experiment, include_annotations=True, user=admin_user
     )
 
     assert [a.id for a in as_public.annotations or [] if a.name == "elm-times"] == [
-        scene["shot_frame"].id
+        scene["experiment_frame"].id
     ]
     assert [
         a.activity_id for a in as_admin.annotations or [] if a.name == "elm-times"
@@ -201,21 +212,25 @@ def test_include_annotations_on_dataset_read(dataset_service, session, admin_use
     assert [a.name for a in read.annotations] == ["ufo-mask"]
 
 
-def test_include_annotations_on_shot_read(shot_service, session, admin_user):
+def test_include_annotations_on_experiment_read(
+    experiment_service, session, admin_user
+):
     _scene(session, admin_user)
-    read = shot_service.to_read_model(
-        shot_service.get(("DEV", "100")), include_annotations=True
+    read = experiment_service.to_read_model(
+        experiment_service.get(("DEV", "100")), include_annotations=True
     )
     assert read.annotations is not None
     assert {a.name for a in read.annotations} == {"elm-times", "deadregion"}
 
 
-def test_device_frame_annotation_resolves_on_every_shot_it_covers(
-    dataset_service, shot_service, admin_user, session
+def test_facility_frame_annotation_resolves_on_every_experiment_it_covers(
+    dataset_service, experiment_service, admin_user, session
 ):
     _scene(session, admin_user)
-    shot_service.create(
-        ShotCreate(id="101", device_name="DEV", shot_at=_SHOT_AT + timedelta(hours=1)),
+    experiment_service.create(
+        ExperimentCreate(
+            id="101", facility_name="DEV", started_at=_STARTED_AT + timedelta(hours=1)
+        ),
         user=admin_user,
     )
     _make_public_dataset(
@@ -223,11 +238,18 @@ def test_device_frame_annotation_resolves_on_every_shot_it_covers(
         admin_user,
         "coil-fault",
         annotates="fault",
-        applies_to=Coverage(shot_ranges=[ShotRange(from_shot="100", to_shot="101")]),
+        applies_to=Coverage(
+            experiment_ranges=[
+                ExperimentRange(from_experiment="100", to_experiment="101")
+            ]
+        ),
     )
-    shots = [shot_service.get(("DEV", shot_id)) for shot_id in ("100", "101", "500")]
+    experiments = [
+        experiment_service.get(("DEV", experiment_id))
+        for experiment_id in ("100", "101", "500")
+    ]
 
-    reads = shot_service.to_read_models(shots, include_annotations=True)
+    reads = experiment_service.to_read_models(experiments, include_annotations=True)
 
     assert [{a.name for a in read.annotations or []} for read in reads] == [
         {"elm-times", "deadregion", "coil-fault"},
@@ -237,12 +259,15 @@ def test_device_frame_annotation_resolves_on_every_shot_it_covers(
 
 
 def test_no_annotations_resolved_by_default(
-    dataset_service, shot_service, session, admin_user
+    dataset_service, experiment_service, session, admin_user
 ):
     scene = _scene(session, admin_user)
     assert dataset_service.to_read_model(scene["signal"]).annotations is None
     assert (
-        shot_service.to_read_model(shot_service.get(("DEV", "100"))).annotations is None
+        experiment_service.to_read_model(
+            experiment_service.get(("DEV", "100"))
+        ).annotations
+        is None
     )
 
 
@@ -260,52 +285,59 @@ def test_dataset_jsonld_emits_annotation_qualified_relation(
     assert relations[0]["dcat:hadRole"]["@id"] == "fuel:annotation"
 
 
-def test_shot_jsonld_emits_annotation_qualified_relations(
-    shot_service, session, admin_user
+def test_experiment_jsonld_emits_annotation_qualified_relations(
+    experiment_service, session, admin_user
 ):
     _scene(session, admin_user)
-    read = shot_service.to_read_model(
-        shot_service.get(("DEV", "100")), include_annotations=True
+    read = experiment_service.to_read_model(
+        experiment_service.get(("DEV", "100")), include_annotations=True
     )
     doc = resource(
-        map_shot_to_dcat(read, "http://testserver", annotations=read.annotations)
+        map_experiment_to_dcat(read, "http://testserver", annotations=read.annotations)
     )
     relations = doc["dcat:qualifiedRelation"]
-    # shot-frame (elm-times) + device-frame (deadregion)
+    # experiment-frame (elm-times) + facility-frame (deadregion)
     assert len(relations) == 2
     assert all(r["dcat:hadRole"]["@id"] == "fuel:annotation" for r in relations)
 
 
 def test_annotations_resolved_only_where_readable(
-    dataset_service, shot_service, admin_user, session
+    dataset_service, experiment_service, admin_user, session
 ):
     scene = _scene(session, admin_user)
     _make_team_dataset(
         dataset_service,
         admin_user,
         "ufo-review",
-        shot_id="100",
+        experiment_id="100",
         annotates="ufo",
         subject_dataset=scene["signal"].id,
     )
     _make_team_dataset(
-        dataset_service, admin_user, "elm-review", shot_id="100", annotates="elm"
+        dataset_service, admin_user, "elm-review", experiment_id="100", annotates="elm"
     )
-    shot = shot_service.get(("DEV", "100"))
+    experiment = experiment_service.get(("DEV", "100"))
 
     dataset_read = dataset_service.to_read_model(
         scene["signal"], include_annotations=True
     )
-    shot_read = shot_service.to_read_model(shot, include_annotations=True)
-    shot_doc = resource(
-        shot_service.to_dcat(shot, "http://testserver", include_annotations=True)
+    experiment_read = experiment_service.to_read_model(
+        experiment, include_annotations=True
+    )
+    experiment_doc = resource(
+        experiment_service.to_dcat(
+            experiment, "http://testserver", include_annotations=True
+        )
     )
 
     assert [a.name for a in dataset_read.annotations or []] == ["ufo-mask"]
-    assert {a.name for a in shot_read.annotations or []} == {"elm-times", "deadregion"}
-    assert len(shot_doc["dcat:qualifiedRelation"]) == 2
-    team_read = shot_service.to_read_model(
-        shot,
+    assert {a.name for a in experiment_read.annotations or []} == {
+        "elm-times",
+        "deadregion",
+    }
+    assert len(experiment_doc["dcat:qualifiedRelation"]) == 2
+    team_read = experiment_service.to_read_model(
+        experiment,
         include_annotations=True,
         user=AuthenticatedUser(id="member", roles=("dev_team",)),
     )

@@ -2,33 +2,35 @@ import pytest
 from sqlmodel import Session
 
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
-from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from tests.conftest import request_line
 
 
 @pytest.fixture
 def catalogue(session: Session, admin_user: AuthenticatedUser):
-    """One dataset at each access level, on the same shot."""
-    DeviceService(session).create(
-        DeviceCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
+    """One dataset at each access level, on the same experiment."""
+    FacilityService(session).create(
+        FacilityCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="30420", device_name="mast", access_level=AccessLevel.PUBLIC),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id="30420", facility_name="mast", access_level=AccessLevel.PUBLIC
+        ),
         admin_user,
     )
     service = DatasetService(session)
     public = service.create(
         DatasetCreate(
             name="ip",
-            shot_id="30420",
-            device_name="mast",
+            experiment_id="30420",
+            facility_name="mast",
             access_level=AccessLevel.PUBLIC,
         ),
         admin_user,
@@ -36,8 +38,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser):
     restricted = service.create(
         DatasetCreate(
             name="thomson",
-            shot_id="30420",
-            device_name="mast",
+            experiment_id="30420",
+            facility_name="mast",
             access_level=AccessLevel.RESTRICTED,
         ),
         admin_user,
@@ -45,8 +47,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser):
     embargoed = service.create(
         DatasetCreate(
             name="mag",
-            shot_id="30420",
-            device_name="mast",
+            experiment_id="30420",
+            facility_name="mast",
             access_level=AccessLevel.EMBARGOED,
         ),
         admin_user,
@@ -105,72 +107,78 @@ class TestReadTier:
         assert "restricted_listed" not in line
 
 
-class TestShots:
-    """A shot's identity is its device and number, not a single integer."""
+class TestExperiments:
+    """An experiment's identity is its facility and number, not a single integer."""
 
     @pytest.fixture(autouse=True)
-    def shots(self, session: Session, admin_user: AuthenticatedUser):
-        DeviceService(session).create(
-            DeviceCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
+    def experiments(self, session: Session, admin_user: AuthenticatedUser):
+        FacilityService(session).create(
+            FacilityCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
         )
-        service = ShotService(session)
-        for shot_id, level in (
+        service = ExperimentService(session)
+        for experiment_id, level in (
             ("30420", AccessLevel.PUBLIC),
             ("30421", AccessLevel.RESTRICTED),
         ):
             service.create(
-                ShotCreate(id=shot_id, device_name="mast", access_level=level),
+                ExperimentCreate(
+                    id=experiment_id, facility_name="mast", access_level=level
+                ),
                 admin_user,
             )
 
     def test_single_read_is_recorded(self, test_client, admin_user_token, log_lines):
         response = test_client.get(
-            "/v1/devices/mast/shots/30421", headers=admin_user_token
+            "/v1/facilities/mast/experiments/30421", headers=admin_user_token
         )
         assert response.status_code == 200
 
-        assert request_line(log_lines())["restricted_read"] == {"shot": ["mast/30421"]}
+        assert request_line(log_lines())["restricted_read"] == {
+            "experiment": ["mast/30421"]
+        }
 
     def test_listing_is_recorded(self, test_client, admin_user_token, log_lines):
-        response = test_client.get("/v1/devices/mast/shots", headers=admin_user_token)
+        response = test_client.get(
+            "/v1/facilities/mast/experiments", headers=admin_user_token
+        )
         assert response.status_code == 200
 
         line = request_line(log_lines())
-        assert line["restricted_listed"] == {"shot": ["mast/30421"]}
+        assert line["restricted_listed"] == {"experiment": ["mast/30421"]}
 
-    def test_property_summary_counts_the_restricted_shots(
+    def test_property_summary_counts_the_restricted_experiments(
         self, test_client, admin_user_token, log_lines
     ):
         response = test_client.get(
-            "/v1/devices/mast/shots/properties", headers=admin_user_token
+            "/v1/facilities/mast/experiments/properties", headers=admin_user_token
         )
         assert response.status_code == 200
 
         line = request_line(log_lines())
-        assert line["restricted_summarised"] == {"shot": 1}
+        assert line["restricted_summarised"] == {"experiment": 1}
         assert "restricted_listed" not in line
 
     def test_property_summary_counts_nothing_the_caller_may_not_read(
         self, test_client, log_lines
     ):
-        response = test_client.get("/v1/devices/mast/shots/properties")
+        response = test_client.get("/v1/facilities/mast/experiments/properties")
         assert response.status_code == 200
 
         assert "restricted_summarised" not in request_line(log_lines())
 
 
-class TestShotPropertyFilter:
-    """A dataset listing filtered on its shots' metadata shows which shots matched."""
+class TestExperimentPropertyFilter:
+    """A dataset listing filtered on its experiments' metadata shows which experiments matched."""
 
     @pytest.fixture(autouse=True)
     def dataset(self, session: Session, admin_user: AuthenticatedUser):
-        DeviceService(session).create(
-            DeviceCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
+        FacilityService(session).create(
+            FacilityCreate(name="mast", access_level=AccessLevel.PUBLIC), admin_user
         )
-        ShotService(session).create(
-            ShotCreate(
+        ExperimentService(session).create(
+            ExperimentCreate(
                 id="30421",
-                device_name="mast",
+                facility_name="mast",
                 access_level=AccessLevel.RESTRICTED,
                 scientific_metadata=[ScientificProperty(name="elm", value=True)],
             ),
@@ -179,24 +187,24 @@ class TestShotPropertyFilter:
         DatasetService(session).create(
             DatasetCreate(
                 name="ip",
-                shot_id="30421",
-                device_name="mast",
+                experiment_id="30421",
+                facility_name="mast",
                 access_level=AccessLevel.PUBLIC,
             ),
             admin_user,
         )
 
-    def test_restricted_shot_that_matched_is_recorded(
+    def test_restricted_experiment_that_matched_is_recorded(
         self, test_client, admin_user_token, log_lines
     ):
         response = test_client.get(
-            "/v1/datasets?shot_property=elm", headers=admin_user_token
+            "/v1/datasets?experiment_property=elm", headers=admin_user_token
         )
         assert response.status_code == 200
         assert len(response.json()) == 1
 
         line = request_line(log_lines())
-        assert line["restricted_listed"] == {"shot": ["mast/30421"]}
+        assert line["restricted_listed"] == {"experiment": ["mast/30421"]}
 
 
 class TestNothingToRecord:

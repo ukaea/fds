@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, Any
 from fds.models.activity import AgentRole
 from fds.models.collection import Collection, CollectionRead
 from fds.models.dataset import Dataset, DatasetRead
-from fds.models.device import Device, DeviceRead
 from fds.models.distribution import Distribution
-from fds.models.shot import Shot, ShotRead
+from fds.models.experiment import Experiment, ExperimentRead
+from fds.models.facility import Facility, FacilityRead
 from fds.models.source import Source, SourceKind
 from fds.services.identifiers import Identifiers
 
@@ -506,8 +506,10 @@ def _with_catalog_record(node: dict[str, Any], entry: Any) -> dict[str, Any]:
     }
 
 
-def map_catalog_to_dcat(devices: "Sequence[Device]", base_url: str) -> dict[str, Any]:
-    """Maps the whole of FDS to its root ``dcat:Catalog``, holding ``devices``."""
+def map_catalog_to_dcat(
+    facilities: "Sequence[Facility]", base_url: str
+) -> dict[str, Any]:
+    """Maps the whole of FDS to its root ``dcat:Catalog``, holding ``facilities``."""
     return {
         "@context": generate_context(),
         "@type": "dcat:Catalog",
@@ -515,103 +517,118 @@ def map_catalog_to_dcat(devices: "Sequence[Device]", base_url: str) -> dict[str,
         "title": "Fusion Data Service Catalog",
         "description": "A centralized catalog for fusion energy data.",
         "publisher": "Fusion Data Service",
-        "dcat:catalog": [device_node(device, base_url) for device in devices],
+        "dcat:catalog": [facility_node(facility, base_url) for facility in facilities],
     }
 
 
-def map_device_to_dcat(device: Device | DeviceRead, base_url: str) -> dict[str, Any]:
-    """Maps a Device to a ``dcat:Catalog`` document with FDS's record of it."""
+def map_facility_to_dcat(
+    facility: Facility | FacilityRead, base_url: str
+) -> dict[str, Any]:
+    """Maps a Facility to a ``dcat:Catalog`` document with FDS's record of it."""
     return _with_catalog_record(
-        {"@context": METADATA_CONTEXT, **device_node(device, base_url)}, device
+        {"@context": METADATA_CONTEXT, **facility_node(facility, base_url)}, facility
     )
 
 
-def device_node(device: Device | DeviceRead, base_url: str) -> dict[str, Any]:
-    """The Device's ``dcat:Catalog`` node alone, for embedding in another document."""
+def facility_node(facility: Facility | FacilityRead, base_url: str) -> dict[str, Any]:
+    """The Facility's ``dcat:Catalog`` node alone, for embedding in another document."""
     names = Identifiers(base_url)
-    device_uri = names.device(device.name)
+    facility_uri = names.facility(facility.name)
 
     data = {
         "@type": "dcat:Catalog",
-        "@id": device_uri,
-        "title": device.title or f"Device: {device.name}",
-        "description": device.description or f"Data catalog for device {device.name}",
-        "identifier": device.name,
-        "publisher": device.publisher,
-        "creator": device.creator,
+        "@id": facility_uri,
+        "title": facility.title or f"Facility: {facility.name}",
+        "description": facility.description
+        or f"Data catalog for facility {facility.name}",
+        "identifier": facility.name,
+        "publisher": facility.publisher,
+        "creator": facility.creator,
     }
-    if device.persistent_identifier:
+    if facility.persistent_identifier:
         data["adms:identifier"] = _persistent_identifier_node(
-            device.persistent_identifier
+            facility.persistent_identifier
         )
 
     return {k: v for k, v in data.items() if v is not None}
 
 
-def map_shot_to_dcat(
-    shot: Shot | ShotRead,
+def map_experiment_to_dcat(
+    experiment: Experiment | ExperimentRead,
     base_url: str,
     annotations: "list[DatasetRead] | None" = None,
 ) -> dict[str, Any]:
-    """Maps a Shot to a ``dcat:Catalog`` JSON-LD document.
+    """Maps an Experiment to a ``dcat:Catalog`` JSON-LD document.
 
-    A shot holds no data itself. The data sits in the Datasets and Collections
-    that carry its ``shot_id``. ``dcat:Dataset`` would promise something to download.
+    An experiment holds no data itself. The data sits in the Datasets and Collections
+    that carry its ``experiment_id``. ``dcat:Dataset`` would promise something to download.
     ``dcat:Catalog`` is a kind of ``dcat:Dataset`` in DCAT 3, so every field set
     below is still allowed on it.
 
-    This document does not list the shot's datasets. You find those by asking
-    for datasets with that ``shot_id``, there can be any number of them, and the
-    Device catalog does not list its contents either.
+    This document does not list the experiment's datasets. You find those by asking
+    for datasets with that ``experiment_id``, there can be any number of them, and the
+    Facility catalog does not list its contents either.
     """
     names = Identifiers(base_url)
-    # ShotRead types device_name as optional though a shot cannot exist without
+    # ExperimentRead types facility_name as optional though an experiment cannot exist without
     # one, it being half the primary key. Guarded so a malformed read model
-    # cannot mint an identifier naming a device called "None".
-    shot_uri = names.shot(shot.device_name, shot.id) if shot.device_name else None
+    # cannot mint an identifier naming a facility called "None".
+    experiment_uri = (
+        names.experiment(experiment.facility_name, experiment.id)
+        if experiment.facility_name
+        else None
+    )
+    # The title is for people, so it uses the facility's word for an experiment.
+    experiment_label = (
+        experiment.facility.experiment_label if experiment.facility else "experiment"
+    )
     data: dict[str, Any] = {
         "@context": METADATA_CONTEXT,
         "@type": "dcat:Catalog",
-        "@id": shot_uri,
-        "title": f"Shot {shot.id}",
-        "description": shot.description,
-        "identifier": shot.id,
-        "publisher": shot.publisher,
-        "creator": shot.creator,
+        "@id": experiment_uri,
+        "title": f"{experiment_label.capitalize()} {experiment.id}",
+        "description": experiment.description,
+        "identifier": experiment.id,
+        "publisher": experiment.publisher,
+        "creator": experiment.creator,
     }
-    if shot.persistent_identifier:
+    if experiment.persistent_identifier:
         data["adms:identifier"] = _persistent_identifier_node(
-            shot.persistent_identifier
+            experiment.persistent_identifier
         )
-    if shot.issued:
-        data["dct:issued"] = _issued_node(shot.issued)
+    if experiment.issued:
+        data["dct:issued"] = _issued_node(experiment.issued)
     # dct:temporal → dct:PeriodOfTime. Emit a closed period when an end is known or
     # derivable from the duration; otherwise an open period (start only).
-    if shot.shot_at:
-        end = shot.shot_end
-        if end is None and shot.shot_duration is not None:
-            end = shot.shot_at + timedelta(seconds=shot.shot_duration)
+    if experiment.started_at:
+        end = experiment.ended_at
+        if end is None and experiment.duration is not None:
+            end = experiment.started_at + timedelta(seconds=experiment.duration)
         period: dict[str, Any] = {
             "@type": "dct:PeriodOfTime",
-            "startDate": shot.shot_at.isoformat(),
+            "startDate": experiment.started_at.isoformat(),
         }
         if end is not None:
             period["endDate"] = end.isoformat()
         data["dct:temporal"] = period
-    if shot.access_level:
-        data["accessRights"] = shot.access_level.value
-    sci_meta = getattr(shot, "scientific_metadata", None)
+    if experiment.access_level:
+        data["accessRights"] = experiment.access_level.value
+    sci_meta = getattr(experiment, "scientific_metadata", None)
     if sci_meta:
         data["schema:additionalProperty"] = _map_scientific_metadata_to_jsonld(sci_meta)
     resolved_annotations: list[Any] = (
-        annotations if annotations is not None else getattr(shot, "annotations", None)
+        annotations
+        if annotations is not None
+        else getattr(experiment, "annotations", None)
     ) or []
     if resolved_annotations:
         data["dcat:qualifiedRelation"] = [
             _qualified_relation(version, FUEL_ANNOTATION_ROLE, base_url)
             for version in resolved_annotations
         ]
-    return _with_catalog_record({k: v for k, v in data.items() if v is not None}, shot)
+    return _with_catalog_record(
+        {k: v for k, v in data.items() if v is not None}, experiment
+    )
 
 
 def map_dataset_to_dcat(
@@ -685,11 +702,11 @@ def dataset_node(
         "keywords": dataset.keywords.split(",") if dataset.keywords else [],
         "license": dataset.license,
         "version": dataset.version,
-        # The device and shot the dataset is filed under, as plain names rather
+        # The facility and experiment the dataset is filed under, as plain names rather
         # than links, so that other catalogues can filter on them whatever
-        # addresses they give devices and shots.
-        "fuel:device": dataset.device_name,
-        "fuel:shot": dataset.shot_id,
+        # addresses they give facilities and experiments.
+        "fuel:facility": dataset.facility_name,
+        "fuel:experiment": dataset.experiment_id,
     }
 
     if dataset.persistent_identifier:
@@ -1028,7 +1045,7 @@ def collection_node(
         data["accessRights"] = collection.access_level.value
 
     # Claims about what this collection is: an Activity's outputs where activity_id is
-    # set, a selection's criteria otherwise. Same projection as Shot and Dataset.
+    # set, a selection's criteria otherwise. Same projection as Experiment and Dataset.
     sci_meta = getattr(collection, "scientific_metadata", None)
     if sci_meta:
         data["schema:additionalProperty"] = _map_scientific_metadata_to_jsonld(sci_meta)

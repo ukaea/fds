@@ -31,7 +31,7 @@ An Activity may involve more than one agent. The executor is `source_id`; `agent
 | Role | Meaning |
 | --- | --- |
 | `executor` | carried the Activity out |
-| `orchestrator` | coordinated the Activity without executing it, for example an inter-shot scheduler |
+| `orchestrator` | coordinated the Activity without executing it, for example an inter-experiment scheduler |
 
 An agent holds one role per Activity, so a source listed in `agents` may not also be the executor, and may not appear twice.
 
@@ -127,7 +127,7 @@ A single request can declare the whole Activity: what it consumed, what it used,
 
 ## Creating its outputs with it
 
-`outputs` creates the Datasets the Activity generated in the same request. Each entry takes the fields of a new Dataset except `activity_id`, which is set to the new Activity. The Activity, its links and its outputs are saved together. If any part is refused, for example an output whose name is already taken on its shot, or a shot that doesn't exist, nothing is saved and the response gives the reason. A pipeline that loses its connection during the request can check whether the outputs exist, and if they don't, send the request again.
+`outputs` creates the Datasets the Activity generated in the same request. Each entry takes the fields of a new Dataset except `activity_id`, which is set to the new Activity. The Activity, its links and its outputs are saved together. If any part is refused, for example an output whose name is already taken on its experiment, or an experiment that doesn't exist, nothing is saved and the response gives the reason. A pipeline that loses its connection during the request can check whether the outputs exist, and if they don't, send the request again.
 
 ```json
 {
@@ -136,7 +136,7 @@ A single request can declare the whole Activity: what it consumed, what it used,
   "activity_type": "analysis",
   "inputs": [3, 7],
   "outputs": [
-    {"name": "equilibrium", "device_name": "mast", "shot_id": "30421",
+    {"name": "equilibrium", "facility_name": "mast", "experiment_id": "30421",
      "version": "2", "replaces": [41]}
   ]
 }

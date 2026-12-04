@@ -10,16 +10,16 @@ from fds.core.context import ReadTier, drain_restricted_access, request_context
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import Collection, CollectionCreate
 from fds.models.dataset import Dataset, DatasetCreate
-from fds.models.device import Device, DeviceCreate
+from fds.models.experiment import Experiment, ExperimentCreate
+from fds.models.facility import Facility, FacilityCreate
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import Shot, ShotCreate
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import ForbiddenError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.visibility import Listed, readable_only
 
 TEAM = AuthenticatedUser(id="member", roles=("dev_team",))
@@ -32,11 +32,11 @@ LEVELS = [PUBLIC, PUBLIC, RESTRICTED, RESTRICTED, PUBLIC, PUBLIC]
 
 
 def _setup(session: Session, admin: AuthenticatedUser) -> None:
-    DeviceService(session).create(
-        DeviceCreate(name="DEV", type="Tokamak", access_level=PUBLIC), user=admin
+    FacilityService(session).create(
+        FacilityCreate(name="DEV", type="Tokamak", access_level=PUBLIC), user=admin
     )
-    ShotService(session).create(
-        ShotCreate(id="1", device_name="DEV", access_level=PUBLIC), user=admin
+    ExperimentService(session).create(
+        ExperimentCreate(id="1", facility_name="DEV", access_level=PUBLIC), user=admin
     )
 
 
@@ -47,13 +47,16 @@ def _policy(level: AccessLevel) -> dict:
 
 
 def _make_datasets(
-    session: Session, admin: AuthenticatedUser, shot_id: str | None = None
+    session: Session, admin: AuthenticatedUser, experiment_id: str | None = None
 ) -> list[int]:
     ids = []
     for i, level in enumerate(LEVELS):
         dataset = DatasetService(session).create(
             DatasetCreate(
-                name=f"ds{i}", device_name="DEV", shot_id=shot_id, **_policy(level)
+                name=f"ds{i}",
+                facility_name="DEV",
+                experiment_id=experiment_id,
+                **_policy(level),
             ),
             user=admin,
         )
@@ -66,7 +69,7 @@ def _make_collections(session: Session, admin: AuthenticatedUser) -> list[int]:
     ids = []
     for i, level in enumerate(LEVELS):
         collection = CollectionService(session).create(
-            CollectionCreate(name=f"col{i}", device_name="DEV", **_policy(level)),
+            CollectionCreate(name=f"col{i}", facility_name="DEV", **_policy(level)),
             user=admin,
         )
         assert collection.id is not None
@@ -82,14 +85,14 @@ def _public(ids: list[int]) -> list[int]:
     return [i for i, level in zip(ids, LEVELS, strict=True) if level is PUBLIC]
 
 
-def test_device_datasets_page_over_readable_rows(session: Session, admin_user):
+def test_facility_datasets_page_over_readable_rows(session: Session, admin_user):
     _setup(session, admin_user)
     ids = _make_datasets(session, admin_user)
     service = DatasetService(session)
 
     pages = [
         _ids(
-            service.get_datasets_for_device(
+            service.get_datasets_for_facility(
                 "DEV", ANONYMOUS_USER, offset=offset, limit=2
             )
         )
@@ -100,14 +103,14 @@ def test_device_datasets_page_over_readable_rows(session: Session, admin_user):
     assert pages == [public[:2], public[2:], []]
 
 
-def test_shot_datasets_page_over_readable_rows(session: Session, admin_user):
+def test_experiment_datasets_page_over_readable_rows(session: Session, admin_user):
     _setup(session, admin_user)
-    ids = _make_datasets(session, admin_user, shot_id="1")
+    ids = _make_datasets(session, admin_user, experiment_id="1")
     service = DatasetService(session)
 
     pages = [
         _ids(
-            service.get_datasets_for_shot(
+            service.get_datasets_for_experiment(
                 "1", "DEV", ANONYMOUS_USER, offset=offset, limit=2
             )
         )
@@ -132,14 +135,14 @@ def test_global_datasets_page_over_readable_rows(session: Session, admin_user):
     assert pages == [public[:2], public[2:], []]
 
 
-def test_device_collections_page_over_readable_rows(session: Session, admin_user):
+def test_facility_collections_page_over_readable_rows(session: Session, admin_user):
     _setup(session, admin_user)
     ids = _make_collections(session, admin_user)
     service = CollectionService(session)
 
     pages = [
         _ids(
-            service.get_collections_for_device(
+            service.get_collections_for_facility(
                 "DEV", ANONYMOUS_USER, offset=offset, limit=2
             )
         )
@@ -198,15 +201,15 @@ def test_child_collections_page_over_readable_rows(session: Session, admin_user)
     assert pages == [public[:2], public[2:], []]
 
 
-def test_devices_page_over_readable_rows(session: Session, admin_user):
-    service = DeviceService(session)
+def test_facilities_page_over_readable_rows(session: Session, admin_user):
+    service = FacilityService(session)
     ids = []
     for i, level in enumerate(LEVELS):
-        device = service.create(
-            DeviceCreate(name=f"dev{i}", type="Tokamak", **_policy(level)),
+        facility = service.create(
+            FacilityCreate(name=f"dev{i}", type="Tokamak", **_policy(level)),
             user=admin_user,
         )
-        ids.append(device.id)
+        ids.append(facility.id)
 
     pages = [
         _ids(service.get_multi(user=ANONYMOUS_USER, offset=offset, limit=2))
@@ -232,7 +235,7 @@ def test_activity_inputs_page_over_readable_rows(session: Session, admin_user):
         )
     # A public output, so that an anonymous caller may read the Activity at all.
     DatasetService(session).create(
-        DatasetCreate(name="output", device_name="DEV", activity_id=activity_id),
+        DatasetCreate(name="output", facility_name="DEV", activity_id=activity_id),
         user=admin_user,
     )
 
@@ -247,10 +250,10 @@ def test_activity_inputs_page_over_readable_rows(session: Session, admin_user):
 
 def test_inherited_policy_decides_visibility(session: Session, admin_user):
     _setup(session, admin_user)
-    ShotService(session).create(
-        ShotCreate(
+    ExperimentService(session).create(
+        ExperimentCreate(
             id="2",
-            device_name="DEV",
+            facility_name="DEV",
             access_level=RESTRICTED,
             read_roles=["dev_team"],
         ),
@@ -258,14 +261,16 @@ def test_inherited_policy_decides_visibility(session: Session, admin_user):
     )
     service = DatasetService(session)
     open_ds = service.create(
-        DatasetCreate(name="open", device_name="DEV", shot_id="1"), user=admin_user
+        DatasetCreate(name="open", facility_name="DEV", experiment_id="1"),
+        user=admin_user,
     )
     closed_ds = service.create(
-        DatasetCreate(name="closed", device_name="DEV", shot_id="2"), user=admin_user
+        DatasetCreate(name="closed", facility_name="DEV", experiment_id="2"),
+        user=admin_user,
     )
 
-    anonymous = [d.id for d in service.get_datasets_for_device("DEV", ANONYMOUS_USER)]
-    team = [d.id for d in service.get_datasets_for_device("DEV", TEAM)]
+    anonymous = [d.id for d in service.get_datasets_for_facility("DEV", ANONYMOUS_USER)]
+    team = [d.id for d in service.get_datasets_for_facility("DEV", TEAM)]
 
     assert anonymous == [open_ds.id]
     assert team == [open_ds.id, closed_ds.id]
@@ -276,7 +281,7 @@ def test_global_admin_reads_every_record(session: Session, admin_user):
     ids = _make_datasets(session, admin_user)
     service = DatasetService(session)
 
-    listed = [d.id for d in service.get_datasets_for_device("DEV", admin_user)]
+    listed = [d.id for d in service.get_datasets_for_facility("DEV", admin_user)]
     team_only = service.get(ids[2])
     assert team_only is not None
     check_read(team_only, session, admin_user)
@@ -306,51 +311,61 @@ def test_readable_only_filters_as_check_read_does(
 ):
     """Resolving a list's policies together must keep and audit exactly the
     records a ``check_read`` on each would."""
-    devices = DeviceService(session)
-    devices.create(
-        DeviceCreate(name="A", access_level=RESTRICTED, read_roles=["a:read"]),
+    facilities = FacilityService(session)
+    facilities.create(
+        FacilityCreate(name="A", access_level=RESTRICTED, read_roles=["a:read"]),
         admin_user,
     )
-    devices.create(
-        DeviceCreate(name="B", access_level=RESTRICTED, allowed_idps=[IDP_B]),
+    facilities.create(
+        FacilityCreate(name="B", access_level=RESTRICTED, allowed_idps=[IDP_B]),
         admin_user,
     )
-    devices.create(DeviceCreate(name="C", access_level=PUBLIC), admin_user)
-    devices.create(DeviceCreate(name="D"), admin_user)
-    shots = ShotService(session)
-    for shot in (
-        ShotCreate(id="1", device_name="A"),
-        ShotCreate(id="2", device_name="A", access_level=PUBLIC),
-        ShotCreate(id="1", device_name="B", access_level=RESTRICTED, read_roles=[]),
-        ShotCreate(id="1", device_name="C", access_level=RESTRICTED, read_roles=["c"]),
-        ShotCreate(id="1", device_name="D", access_level=AccessLevel.EMBARGOED),
-        ShotCreate(id="2", device_name="D"),
+    facilities.create(FacilityCreate(name="C", access_level=PUBLIC), admin_user)
+    facilities.create(FacilityCreate(name="D"), admin_user)
+    experiments = ExperimentService(session)
+    for experiment in (
+        ExperimentCreate(id="1", facility_name="A"),
+        ExperimentCreate(id="2", facility_name="A", access_level=PUBLIC),
+        ExperimentCreate(
+            id="1", facility_name="B", access_level=RESTRICTED, read_roles=[]
+        ),
+        ExperimentCreate(
+            id="1", facility_name="C", access_level=RESTRICTED, read_roles=["c"]
+        ),
+        ExperimentCreate(id="1", facility_name="D", access_level=AccessLevel.EMBARGOED),
+        ExperimentCreate(id="2", facility_name="D"),
     ):
-        shots.create(shot, admin_user)
+        experiments.create(experiment, admin_user)
     datasets = DatasetService(session)
     for dataset in (
-        DatasetCreate(name="a1", device_name="A", shot_id="1"),
-        DatasetCreate(name="a2", device_name="A", shot_id="2"),
-        # Level from itself, roles from its device past a shot that sets none.
+        DatasetCreate(name="a1", facility_name="A", experiment_id="1"),
+        DatasetCreate(name="a2", facility_name="A", experiment_id="2"),
+        # Level from itself, roles from its facility past an experiment that sets none.
         DatasetCreate(
-            name="a2-restricted", device_name="A", shot_id="2", access_level=RESTRICTED
+            name="a2-restricted",
+            facility_name="A",
+            experiment_id="2",
+            access_level=RESTRICTED,
         ),
-        DatasetCreate(name="b1", device_name="B", shot_id="1"),
-        DatasetCreate(name="c1", device_name="C", shot_id="1"),
-        DatasetCreate(name="d1", device_name="D", shot_id="1"),
-        DatasetCreate(name="d2", device_name="D", shot_id="2"),
-        DatasetCreate(name="d", device_name="D"),
+        DatasetCreate(name="b1", facility_name="B", experiment_id="1"),
+        DatasetCreate(name="c1", facility_name="C", experiment_id="1"),
+        DatasetCreate(name="d1", facility_name="D", experiment_id="1"),
+        DatasetCreate(name="d2", facility_name="D", experiment_id="2"),
+        DatasetCreate(name="d", facility_name="D"),
         DatasetCreate(name="global"),
     ):
         datasets.create(dataset, admin_user)
     collections = CollectionService(session)
     collections.create(
-        CollectionCreate(name="on-shot", device_name="A", shot_id="1"), admin_user
+        CollectionCreate(name="on-experiment", facility_name="A", experiment_id="1"),
+        admin_user,
     )
-    collections.create(CollectionCreate(name="on-device", device_name="D"), admin_user)
+    collections.create(
+        CollectionCreate(name="on-facility", facility_name="D"), admin_user
+    )
     records: list[Listed] = [
-        *session.exec(select(Device)).all(),
-        *session.exec(select(Shot)).all(),
+        *session.exec(select(Facility)).all(),
+        *session.exec(select(Experiment)).all(),
         *session.exec(select(Dataset)).all(),
         *session.exec(select(Collection)).all(),
     ]

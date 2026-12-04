@@ -3,23 +3,25 @@ from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
 def test_public_dataset_anonymous_access(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
-    # Setup: Device (Public), Shot (Public), Dataset (Public)
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak"), user=admin_user
+    # Setup: Facility (Public), Experiment (Public), Dataset (Public)
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(device_name="MAST", id="100", access_level=AccessLevel.PUBLIC),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="MAST", id="100", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     DatasetService(session).create(
@@ -27,8 +29,8 @@ def test_public_dataset_anonymous_access(
             name="mag_field",
             level=0,
             url="s3://bucket/mag_field.nc",
-            device_name="MAST",
-            shot_id="100",
+            facility_name="MAST",
+            experiment_id="100",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
@@ -36,7 +38,9 @@ def test_public_dataset_anonymous_access(
     session.commit()
 
     # Act: Read anonymously
-    response = test_client.get("/v1/devices/MAST/shots/100/datasets?name=mag_field")
+    response = test_client.get(
+        "/v1/facilities/MAST/experiments/100/datasets?name=mag_field"
+    )
 
     # Assert: Success
     assert response.status_code == 200
@@ -49,11 +53,13 @@ def test_restricted_dataset_anonymous_access_forbidden(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
     # Setup: Dataset Restricted
-    DeviceService(session).create(
-        DeviceCreate(name="JET", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="JET", type="Tokamak"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(device_name="JET", id="200", access_level=AccessLevel.PUBLIC),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="JET", id="200", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     DatasetService(session).create(
@@ -61,8 +67,8 @@ def test_restricted_dataset_anonymous_access_forbidden(
             name="core_temp",
             level=1,
             url="s3://bucket/core_temp.nc",
-            device_name="JET",
-            shot_id="200",
+            facility_name="JET",
+            experiment_id="200",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,
@@ -70,7 +76,9 @@ def test_restricted_dataset_anonymous_access_forbidden(
     session.commit()
 
     # Act
-    response = test_client.get("/v1/devices/JET/shots/200/datasets?name=core_temp")
+    response = test_client.get(
+        "/v1/facilities/JET/experiments/200/datasets?name=core_temp"
+    )
 
     # Assert: 200 with empty list (restricted resources are hidden, not rejected)
     assert response.status_code == 200
@@ -81,15 +89,17 @@ def test_dataset_inheritance_override(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
     """
-    Test: Dataset (Public) inside Shot (Restricted).
+    Test: Dataset (Public) inside Experiment (Restricted).
     Result: Should be Public (Specific Overrides General).
     """
-    # Setup: Device (Restricted), Shot (Restricted)
-    DeviceService(session).create(
-        DeviceCreate(name="ITER", type="Tokamak"), user=admin_user
+    # Setup: Facility (Restricted), Experiment (Restricted)
+    FacilityService(session).create(
+        FacilityCreate(name="ITER", type="Tokamak"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(device_name="ITER", id="300", access_level=AccessLevel.RESTRICTED),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="ITER", id="300", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     # Dataset explicitly PUBLIC
@@ -98,8 +108,8 @@ def test_dataset_inheritance_override(
             name="summary_data",
             level=2,
             url="s3://iter/summary.json",
-            device_name="ITER",
-            shot_id="300",
+            facility_name="ITER",
+            experiment_id="300",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
@@ -107,7 +117,9 @@ def test_dataset_inheritance_override(
     session.commit()
 
     # Act: Read anonymously
-    response = test_client.get("/v1/devices/ITER/shots/300/datasets?name=summary_data")
+    response = test_client.get(
+        "/v1/facilities/ITER/experiments/300/datasets?name=summary_data"
+    )
 
     # Assert: Success (200) because Dataset Level (Public) wins
     assert response.status_code == 200
@@ -118,16 +130,18 @@ def test_dataset_inheritance_fallback(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
     """
-    Test: Dataset (None) inside Shot (Restricted).
+    Test: Dataset (None) inside Experiment (Restricted).
     Result: Should be Restricted (Inherited).
     """
     # Setup
-    DeviceService(session).create(
-        DeviceCreate(name="D3D", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="D3D", type="Tokamak"), user=admin_user
     )
-    # Shot Restricted
-    ShotService(session).create(
-        ShotCreate(device_name="D3D", id="400", access_level=AccessLevel.RESTRICTED),
+    # Experiment Restricted
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="D3D", id="400", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     # Dataset defaults (None)
@@ -136,15 +150,17 @@ def test_dataset_inheritance_fallback(
             name="raw_data",
             level=0,
             url="s3://d3d/raw",
-            device_name="D3D",
-            shot_id="400",
+            facility_name="D3D",
+            experiment_id="400",
         ),
         user=admin_user,
     )
     session.commit()
 
     # Act: Read anonymously
-    response = test_client.get("/v1/devices/D3D/shots/400/datasets?name=raw_data")
+    response = test_client.get(
+        "/v1/facilities/D3D/experiments/400/datasets?name=raw_data"
+    )
 
     # Assert: 200 with empty list (restricted resources are hidden, not rejected)
     assert response.status_code == 200
@@ -157,11 +173,13 @@ def test_list_filtering(
     """
     Test: List endpoint filters out restricted datasets for anonymous user.
     """
-    DeviceService(session).create(
-        DeviceCreate(name="W7X", type="Stellarator"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="W7X", type="Stellarator"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(device_name="W7X", id="500", access_level=AccessLevel.PUBLIC),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="W7X", id="500", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
 
@@ -171,8 +189,8 @@ def test_list_filtering(
             name="visible",
             level=0,
             url="s3://w7x/vis",
-            device_name="W7X",
-            shot_id="500",
+            facility_name="W7X",
+            experiment_id="500",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
@@ -183,8 +201,8 @@ def test_list_filtering(
             name="hidden",
             level=0,
             url="s3://w7x/hidden",
-            device_name="W7X",
-            shot_id="500",
+            facility_name="W7X",
+            experiment_id="500",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,
@@ -192,7 +210,7 @@ def test_list_filtering(
     session.commit()
 
     # Act
-    response = test_client.get("/v1/devices/W7X/shots/500/datasets/")
+    response = test_client.get("/v1/facilities/W7X/experiments/500/datasets/")
 
     # Assert
     assert response.status_code == 200

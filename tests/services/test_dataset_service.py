@@ -6,7 +6,8 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.core.config import AzureStorageProvider
 from fds.models.dataset import DatasetCreate, DatasetUpdate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.file_access import (
     AzureCredentials,
     CredentialManifest,
@@ -14,27 +15,26 @@ from fds.models.file_access import (
     S3Credentials,
 )
 from fds.models.policy import AccessLevel
-from fds.models.scope import DeviceScope
-from fds.models.shot import ShotCreate
+from fds.models.scope import FacilityScope
 from fds.models.storage_options import (
     FsspecS3StorageOptions,
     IcechunkS3StorageOptions,
     StorageOptionsType,
 )
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import ForbiddenError, ResourceNotFoundError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
-@pytest.fixture(name="device_service")
-def device_service_fixture(session: Session) -> DeviceService:
-    return DeviceService(session)
+@pytest.fixture(name="facility_service")
+def facility_service_fixture(session: Session) -> FacilityService:
+    return FacilityService(session)
 
 
-@pytest.fixture(name="shot_service")
-def shot_service_fixture(session: Session) -> ShotService:
-    return ShotService(session)
+@pytest.fixture(name="experiment_service")
+def experiment_service_fixture(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 @pytest.fixture(name="dataset_service")
@@ -43,28 +43,29 @@ def dataset_service_fixture(session: Session) -> DatasetService:
 
 
 def test_create_dataset(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device = device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility = facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    assert device.id is not None
+    assert facility.id is not None
 
-    shot = shot_service.create(
-        ShotCreate(id="shot-101", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-101", facility_name="Test Facility"),
+        user=admin_user,
     )
-    assert shot.id == "shot-101"
+    assert experiment.id == "experiment-101"
 
     dataset_create = DatasetCreate(
         name="core_profiles",
         level=2,
         url="s3://test-bucket/shot-101/core_profiles.zarr",
         quality_flag="good",
-        shot_id=shot.id,
-        device_name="Test Device",
+        experiment_id=experiment.id,
+        facility_name="Test Facility",
     )
     dataset = dataset_service.create(dataset_create, user=admin_user)
 
@@ -75,51 +76,52 @@ def test_create_dataset(
         dataset.distributions[0].url == "s3://test-bucket/shot-101/core_profiles.zarr"
     )
     assert dataset.quality_flag == "good"
-    assert dataset.shot_id == shot.id
+    assert dataset.experiment_id == experiment.id
 
 
-def test_create_dataset_for_nonexistent_shot(
+def test_create_dataset_for_nonexistent_experiment(
     dataset_service: DatasetService, admin_user: AuthenticatedUser
 ):
-    device_service = DeviceService(dataset_service.session)
-    device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility_service = FacilityService(dataset_service.session)
+    facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
 
     dataset_create = DatasetCreate(
         name="nonexistent_data",
         level=1,
         url="s3://nonexistent",
-        shot_id="nonexistent-shot",
-        device_name="Test Device",
+        experiment_id="nonexistent-experiment",
+        facility_name="Test Facility",
     )
     with pytest.raises(ResourceNotFoundError):
         dataset_service.create(dataset_create, user=admin_user)
 
 
 def test_get_dataset(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device = device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility = facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    assert device.id is not None
+    assert facility.id is not None
 
-    shot = shot_service.create(
-        ShotCreate(id="shot-101", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-101", facility_name="Test Facility"),
+        user=admin_user,
     )
-    assert shot.id == "shot-101"
+    assert experiment.id == "experiment-101"
 
     created_dataset = dataset_service.create(
         DatasetCreate(
             name="mag_diag",
             level=1,
             url="s3://url",
-            shot_id=shot.id,
-            device_name="Test Device",
+            experiment_id=experiment.id,
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -135,17 +137,18 @@ def test_get_dataset_not_found(dataset_service: DatasetService):
     assert retrieved_dataset is None
 
 
-def test_get_shot_datasets_by_name(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_get_experiment_datasets_by_name(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(
-        DeviceCreate(name="Device Resolve", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="Facility Resolve", type="Test"), user=admin_user
     )
-    shot_service.create(
-        ShotCreate(id="shot-resolve", device_name="Device Resolve"), user=admin_user
+    experiment_service.create(
+        ExperimentCreate(id="experiment-resolve", facility_name="Facility Resolve"),
+        user=admin_user,
     )
 
     dataset_service.create(
@@ -153,14 +156,17 @@ def test_get_shot_datasets_by_name(
             name="resolved_dataset",
             level=1,
             url="s3://resolved",
-            shot_id="shot-resolve",
-            device_name="Device Resolve",
+            experiment_id="experiment-resolve",
+            facility_name="Facility Resolve",
         ),
         user=admin_user,
     )
 
-    results = dataset_service.get_datasets_for_shot(
-        "shot-resolve", "Device Resolve", user=admin_user, name="resolved_dataset"
+    results = dataset_service.get_datasets_for_experiment(
+        "experiment-resolve",
+        "Facility Resolve",
+        user=admin_user,
+        name="resolved_dataset",
     )
 
     assert len(results) == 1
@@ -175,28 +181,29 @@ def test_get_datasets_by_absent_name_is_empty(
 
 
 def test_get_datasets(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device = device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility = facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    assert device.id is not None
+    assert facility.id is not None
 
-    shot = shot_service.create(
-        ShotCreate(id="shot-101", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-101", facility_name="Test Facility"),
+        user=admin_user,
     )
-    assert shot.id == "shot-101"
+    assert experiment.id == "experiment-101"
 
     dataset_service.create(
         DatasetCreate(
             name="data1",
             level=1,
             url="url1",
-            shot_id=shot.id,
-            device_name="Test Device",
+            experiment_id=experiment.id,
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -205,8 +212,8 @@ def test_get_datasets(
             name="data2",
             level=2,
             url="url2",
-            shot_id=shot.id,
-            device_name="Test Device",
+            experiment_id=experiment.id,
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -215,158 +222,167 @@ def test_get_datasets(
     assert len(datasets) == 2
 
 
-def test_get_datasets_for_shot(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_get_datasets_for_experiment(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device1 = device_service.create(
-        DeviceCreate(name="Device 1", type="Type A"), user=admin_user
+    facility1 = facility_service.create(
+        FacilityCreate(name="Facility 1", type="Type A"), user=admin_user
     )
-    assert device1.id is not None
-    shot1 = shot_service.create(
-        ShotCreate(id="shot-1", device_name="Device 1"), user=admin_user
+    assert facility1.id is not None
+    experiment1 = experiment_service.create(
+        ExperimentCreate(id="experiment-1", facility_name="Facility 1"), user=admin_user
     )
-    assert shot1.id == "shot-1"
+    assert experiment1.id == "experiment-1"
 
-    device2 = device_service.create(
-        DeviceCreate(name="Device 2", type="Type B"), user=admin_user
+    facility2 = facility_service.create(
+        FacilityCreate(name="Facility 2", type="Type B"), user=admin_user
     )
-    assert device2.id is not None
-    shot2 = shot_service.create(
-        ShotCreate(id="shot-2", device_name="Device 2"), user=admin_user
+    assert facility2.id is not None
+    experiment2 = experiment_service.create(
+        ExperimentCreate(id="experiment-2", facility_name="Facility 2"), user=admin_user
     )
-    assert shot2.id == "shot-2"
+    assert experiment2.id == "experiment-2"
 
     dataset_service.create(
         DatasetCreate(
-            name="shot1_data1",
+            name="experiment1_data1",
             level=1,
             url="url_s1_d1",
-            shot_id=shot1.id,
-            device_name="Device 1",
+            experiment_id=experiment1.id,
+            facility_name="Facility 1",
         ),
         user=admin_user,
     )
     dataset_service.create(
         DatasetCreate(
-            name="shot1_data2",
+            name="experiment1_data2",
             level=2,
             url="url_s1_d2",
-            shot_id=shot1.id,
-            device_name="Device 1",
+            experiment_id=experiment1.id,
+            facility_name="Facility 1",
         ),
         user=admin_user,
     )
     dataset_service.create(
         DatasetCreate(
-            name="shot2_data1",
+            name="experiment2_data1",
             level=1,
             url="url_s2_d1",
-            shot_id=shot2.id,
-            device_name="Device 2",
+            experiment_id=experiment2.id,
+            facility_name="Facility 2",
         ),
         user=admin_user,
     )
 
-    datasets_shot1 = dataset_service.get_datasets_for_shot(
-        shot1.id, "Device 1", user=admin_user
+    datasets_experiment1 = dataset_service.get_datasets_for_experiment(
+        experiment1.id, "Facility 1", user=admin_user
     )
-    assert len(datasets_shot1) == 2
-    assert all(ds.shot_id == shot1.id for ds in datasets_shot1)
+    assert len(datasets_experiment1) == 2
+    assert all(ds.experiment_id == experiment1.id for ds in datasets_experiment1)
 
-    datasets_shot2 = dataset_service.get_datasets_for_shot(
-        shot2.id, "Device 2", user=admin_user
+    datasets_experiment2 = dataset_service.get_datasets_for_experiment(
+        experiment2.id, "Facility 2", user=admin_user
     )
-    assert len(datasets_shot2) == 1
-    assert all(ds.shot_id == shot2.id for ds in datasets_shot2)
+    assert len(datasets_experiment2) == 1
+    assert all(ds.experiment_id == experiment2.id for ds in datasets_experiment2)
 
 
-def test_get_datasets_for_device_scopes(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_get_datasets_for_facility_scopes(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(DeviceCreate(name="Device X", type="Type X"), user=admin_user)
-    device_service.create(DeviceCreate(name="Device Y", type="Type Y"), user=admin_user)
-    shot = shot_service.create(
-        ShotCreate(id="shot-1", device_name="Device X"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="Facility X", type="Type X"), user=admin_user
     )
-    shot_service.create(
-        ShotCreate(id="shot-2", device_name="Device Y"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="Facility Y", type="Type Y"), user=admin_user
+    )
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-1", facility_name="Facility X"), user=admin_user
+    )
+    experiment_service.create(
+        ExperimentCreate(id="experiment-2", facility_name="Facility Y"), user=admin_user
     )
 
-    device_ds = dataset_service.create(
+    facility_ds = dataset_service.create(
         DatasetCreate(
-            name="device_data",
+            name="facility_data",
             level=1,
-            url="url_device",
-            device_name="Device X",
+            url="url_facility",
+            facility_name="Facility X",
         ),
         user=admin_user,
     )
-    shot_ds = dataset_service.create(
+    experiment_ds = dataset_service.create(
         DatasetCreate(
-            name="shot_data",
+            name="experiment_data",
             level=1,
-            url="url_shot",
-            device_name="Device X",
-            shot_id=shot.id,
+            url="url_experiment",
+            facility_name="Facility X",
+            experiment_id=experiment.id,
         ),
         user=admin_user,
     )
-    # Another device's shot dataset must not leak into Device X's listing.
+    # Another facility's experiment dataset must not leak into Facility X's listing.
     dataset_service.create(
         DatasetCreate(
-            name="other_device_data",
+            name="other_facility_data",
             level=1,
             url="url_other",
-            device_name="Device Y",
-            shot_id="shot-2",
+            facility_name="Facility Y",
+            experiment_id="experiment-2",
         ),
         user=admin_user,
     )
 
-    all_datasets = dataset_service.get_datasets_for_device("Device X", user=admin_user)
-    assert {ds.id for ds in all_datasets} == {device_ds.id, shot_ds.id}
-
-    device_only = dataset_service.get_datasets_for_device(
-        "Device X", user=admin_user, scope=DeviceScope.DEVICE
+    all_datasets = dataset_service.get_datasets_for_facility(
+        "Facility X", user=admin_user
     )
-    assert [ds.id for ds in device_only] == [device_ds.id]
-    assert device_only[0].shot_id is None
+    assert {ds.id for ds in all_datasets} == {facility_ds.id, experiment_ds.id}
 
-    shot_only = dataset_service.get_datasets_for_device(
-        "Device X", user=admin_user, scope=DeviceScope.SHOT
+    facility_only = dataset_service.get_datasets_for_facility(
+        "Facility X", user=admin_user, scope=FacilityScope.FACILITY
     )
-    assert [ds.id for ds in shot_only] == [shot_ds.id]
-    assert shot_only[0].shot_id == shot.id
+    assert [ds.id for ds in facility_only] == [facility_ds.id]
+    assert facility_only[0].experiment_id is None
+
+    experiment_only = dataset_service.get_datasets_for_facility(
+        "Facility X", user=admin_user, scope=FacilityScope.EXPERIMENT
+    )
+    assert [ds.id for ds in experiment_only] == [experiment_ds.id]
+    assert experiment_only[0].experiment_id == experiment.id
 
 
-def test_get_datasets_for_device_pages_without_repeats_or_gaps(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_get_datasets_for_facility_pages_without_repeats_or_gaps(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    """Paging a device listing larger than one page must cover it exactly once."""
-    device_service.create(DeviceCreate(name="Device P", type="Type P"), user=admin_user)
-    shot_service.create(
-        ShotCreate(id="shot-p1", device_name="Device P"), user=admin_user
+    """Paging a facility listing larger than one page must cover it exactly once."""
+    facility_service.create(
+        FacilityCreate(name="Facility P", type="Type P"), user=admin_user
+    )
+    experiment_service.create(
+        ExperimentCreate(id="experiment-p1", facility_name="Facility P"),
+        user=admin_user,
     )
 
     expected = set()
     for i in range(25):
-        # Alternate device-level and shot-level so both are spread across pages.
+        # Alternate facility-level and experiment-level so both are spread across pages.
         dataset = dataset_service.create(
             DatasetCreate(
                 name=f"paged_{i:02d}",
                 level=1,
                 url=f"url_paged_{i}",
-                device_name="Device P",
-                shot_id="shot-p1" if i % 2 else None,
+                facility_name="Facility P",
+                experiment_id="experiment-p1" if i % 2 else None,
             ),
             user=admin_user,
         )
@@ -375,8 +391,8 @@ def test_get_datasets_for_device_pages_without_repeats_or_gaps(
     page_size = 10
     seen = []
     for offset in range(0, 30, page_size):
-        page = dataset_service.get_datasets_for_device(
-            "Device P", user=admin_user, offset=offset, limit=page_size
+        page = dataset_service.get_datasets_for_facility(
+            "Facility P", user=admin_user, offset=offset, limit=page_size
         )
         seen.extend(ds.id for ds in page)
 
@@ -391,23 +407,25 @@ def test_create_global_dataset(
         name="reference_cross_sections", level=1, url="s3://global/xsec"
     )
     dataset = dataset_service.create(dataset_create, user=admin_user)
-    assert dataset.device_name is None
-    assert dataset.shot_id is None
+    assert dataset.facility_name is None
+    assert dataset.experiment_id is None
     assert dataset.name == "reference_cross_sections"
 
 
-def test_create_device_dataset(
-    device_service: DeviceService,
+def test_create_facility_dataset(
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(DeviceCreate(name="NSTX", type="Spherical"), user=admin_user)
+    facility_service.create(
+        FacilityCreate(name="NSTX", type="Spherical"), user=admin_user
+    )
     dataset_create = DatasetCreate(
-        name="machine_config", level=1, url="s3://nstx/config", device_name="NSTX"
+        name="machine_config", level=1, url="s3://nstx/config", facility_name="NSTX"
     )
     dataset = dataset_service.create(dataset_create, user=admin_user)
-    assert dataset.device_name == "nstx"
-    assert dataset.shot_id is None
+    assert dataset.facility_name == "nstx"
+    assert dataset.experiment_id is None
 
 
 def test_create_dataset_unauthorized_global(dataset_service: DatasetService):
@@ -417,63 +435,70 @@ def test_create_dataset_unauthorized_global(dataset_service: DatasetService):
         dataset_service.create(dataset_create, user=regular_user)
 
 
-def test_create_dataset_unauthorized_device(
-    device_service: DeviceService,
+def test_create_dataset_unauthorized_facility(
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(DeviceCreate(name="JET", type="Tokamak"), user=admin_user)
+    facility_service.create(FacilityCreate(name="JET", type="Tokamak"), user=admin_user)
     regular_user = AuthenticatedUser(id="user", roles=("mast-write",))
     dataset_create = DatasetCreate(
-        name="jet_data", level=1, url="url", device_name="JET"
+        name="jet_data", level=1, url="url", facility_name="JET"
     )
     with pytest.raises(ForbiddenError):
         dataset_service.create(dataset_create, user=regular_user)
 
 
 def test_create_dataset_context_mismatch(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device_service.create(DeviceCreate(name="MAST", type="Spherical"), user=admin_user)
-    device_service.create(DeviceCreate(name="JET", type="Tokamak"), user=admin_user)
-    shot = shot_service.create(
-        ShotCreate(id="mast-shot", device_name="MAST"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
+    )
+    facility_service.create(FacilityCreate(name="JET", type="Tokamak"), user=admin_user)
+    experiment = experiment_service.create(
+        ExperimentCreate(id="mast-experiment", facility_name="MAST"), user=admin_user
     )
 
     dataset_create = DatasetCreate(
-        name="bad_context", level=1, url="url", shot_id=shot.id, device_name="JET"
+        name="bad_context",
+        level=1,
+        url="url",
+        experiment_id=experiment.id,
+        facility_name="JET",
     )
     with pytest.raises(ResourceNotFoundError):
         dataset_service.create(dataset_create, user=admin_user)
 
 
 def test_update_dataset(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device = device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility = facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    assert device.id is not None
+    assert facility.id is not None
 
-    shot = shot_service.create(
-        ShotCreate(id="shot-101", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-101", facility_name="Test Facility"),
+        user=admin_user,
     )
-    assert shot.id == "shot-101"
+    assert experiment.id == "experiment-101"
 
     created_dataset = dataset_service.create(
         DatasetCreate(
             name="old_name",
             level=1,
             url="old_url",
-            shot_id=shot.id,
+            experiment_id=experiment.id,
             quality_flag="good",
-            device_name="Test Device",
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -492,27 +517,33 @@ def test_update_dataset(
 
 
 @pytest.mark.parametrize(
-    ("shot_id", "update"),
+    ("experiment_id", "update"),
     [
-        (None, {"device_name": None}),
-        ("s1", {"shot_id": None}),
-        ("s1", {"device_name": None, "shot_id": None}),
+        (None, {"facility_name": None}),
+        ("s1", {"experiment_id": None}),
+        ("s1", {"facility_name": None, "experiment_id": None}),
     ],
 )
 def test_update_dataset_cannot_clear_context(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
-    shot_id: str | None,
+    experiment_id: str | None,
     update: dict,
 ):
-    """Sending null for device_name or shot_id is a move, and is refused."""
-    device_service.create(DeviceCreate(name="DEV", type="Tokamak"), user=admin_user)
-    shot_service.create(ShotCreate(id="s1", device_name="DEV"), user=admin_user)
+    """Sending null for facility_name or experiment_id is a move, and is refused."""
+    facility_service.create(FacilityCreate(name="DEV", type="Tokamak"), user=admin_user)
+    experiment_service.create(
+        ExperimentCreate(id="s1", facility_name="DEV"), user=admin_user
+    )
     dataset = dataset_service.create(
         DatasetCreate(
-            name="ds", level=1, url="url", device_name="DEV", shot_id=shot_id
+            name="ds",
+            level=1,
+            url="url",
+            facility_name="DEV",
+            experiment_id=experiment_id,
         ),
         user=admin_user,
     )
@@ -523,61 +554,70 @@ def test_update_dataset_cannot_clear_context(
         )
     stored = dataset_service.get(dataset.id)
     assert stored is not None
-    assert (stored.device_name, stored.shot_id) == ("dev", shot_id)
+    assert (stored.facility_name, stored.experiment_id) == ("dev", experiment_id)
 
 
 @pytest.mark.parametrize(
-    ("device_name", "shot_id"), [(None, None), ("DEV", None), ("DEV", "s1")]
+    ("facility_name", "experiment_id"), [(None, None), ("DEV", None), ("DEV", "s1")]
 )
 def test_update_dataset_accepts_its_current_context(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
-    device_name: str | None,
-    shot_id: str | None,
+    facility_name: str | None,
+    experiment_id: str | None,
 ):
     """Re-sending the current context, nulls included, is not a move."""
-    device_service.create(DeviceCreate(name="DEV", type="Tokamak"), user=admin_user)
-    shot_service.create(ShotCreate(id="s1", device_name="DEV"), user=admin_user)
+    facility_service.create(FacilityCreate(name="DEV", type="Tokamak"), user=admin_user)
+    experiment_service.create(
+        ExperimentCreate(id="s1", facility_name="DEV"), user=admin_user
+    )
     dataset = dataset_service.create(
         DatasetCreate(
-            name="ds", level=1, url="url", device_name=device_name, shot_id=shot_id
+            name="ds",
+            level=1,
+            url="url",
+            facility_name=facility_name,
+            experiment_id=experiment_id,
         ),
         user=admin_user,
     )
     assert dataset.id is not None
     updated = dataset_service.update(
         id=dataset.id,
-        obj_in=DatasetUpdate(device_name=device_name, shot_id=shot_id, title="T"),
+        obj_in=DatasetUpdate(
+            facility_name=facility_name, experiment_id=experiment_id, title="T"
+        ),
         user=admin_user,
     )
     assert updated.title == "T"
 
 
 def test_delete_dataset(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    device = device_service.create(
-        DeviceCreate(name="Test Device", type="Test"), user=admin_user
+    facility = facility_service.create(
+        FacilityCreate(name="Test Facility", type="Test"), user=admin_user
     )
-    assert device.id is not None
+    assert facility.id is not None
 
-    shot = shot_service.create(
-        ShotCreate(id="shot-101", device_name="Test Device"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="experiment-101", facility_name="Test Facility"),
+        user=admin_user,
     )
-    assert shot.id == "shot-101"
+    assert experiment.id == "experiment-101"
 
     dataset_to_delete = dataset_service.create(
         DatasetCreate(
             name="to_delete",
             level=1,
             url="url_del",
-            shot_id=shot.id,
-            device_name="Test Device",
+            experiment_id=experiment.id,
+            facility_name="Test Facility",
         ),
         user=admin_user,
     )
@@ -597,8 +637,8 @@ def test_delete_dataset_not_found(
 
 
 def test_enrich_with_storage_options_s3(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -609,11 +649,11 @@ def test_enrich_with_storage_options_s3(
     into the FSSpec `storage_options` dictionary required by Xarray/Zarr.
     """
     # Setup Data
-    device_service.create(
-        DeviceCreate(name="enrich-dev1", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-dev1", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-1", device_name="enrich-dev1"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-1", facility_name="enrich-dev1"), user=admin_user
     )
 
     dataset_service.create(
@@ -621,8 +661,8 @@ def test_enrich_with_storage_options_s3(
             name="ds_s3",
             level=1,
             url="s3://b/k1",
-            shot_id=shot.id,
-            device_name="enrich-dev1",
+            experiment_id=experiment.id,
+            facility_name="enrich-dev1",
         ),
         user=admin_user,
     )
@@ -642,8 +682,8 @@ def test_enrich_with_storage_options_s3(
         return_value=mock_provider,
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-dev1", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-dev1", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -675,8 +715,8 @@ def test_enrich_with_storage_options_azure_and_gcs(
     url: str,
     credential: AzureCredentials | GCSCredentials,
     expected: dict,
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -686,19 +726,20 @@ def test_enrich_with_storage_options_azure_and_gcs(
     Their distributions have no ``storage_options_type``, which only chooses
     between S3 libraries, so its absence must not read as an opt-out.
     """
-    device_service.create(
-        DeviceCreate(name="enrich-cloud", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-cloud", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-cloud", device_name="enrich-cloud"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-cloud", facility_name="enrich-cloud"),
+        user=admin_user,
     )
     dataset_service.create(
         DatasetCreate(
             name="ds_cloud",
             level=1,
             url=url,
-            shot_id=shot.id,
-            device_name="enrich-cloud",
+            experiment_id=experiment.id,
+            facility_name="enrich-cloud",
         ),
         user=admin_user,
     )
@@ -710,8 +751,8 @@ def test_enrich_with_storage_options_azure_and_gcs(
         return_value=mock_provider,
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-cloud", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-cloud", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -735,8 +776,8 @@ def test_enrich_with_storage_options_azure_and_gcs(
 def test_enrich_with_storage_options_public_azure_and_gcs(
     url: str,
     expected: dict,
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -755,11 +796,11 @@ def test_enrich_with_storage_options_public_azure_and_gcs(
     mock_provider = mocker.patch(
         "fds.services.file_access_service.get_provider_for_endpoint"
     )
-    device_service.create(
-        DeviceCreate(name="enrich-anon", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-anon", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-anon", device_name="enrich-anon"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-anon", facility_name="enrich-anon"), user=admin_user
     )
     dataset_service.create(
         DatasetCreate(
@@ -767,15 +808,15 @@ def test_enrich_with_storage_options_public_azure_and_gcs(
             level=1,
             url=url,
             endpoint_url=endpoint_url,
-            shot_id=shot.id,
-            device_name="enrich-anon",
+            experiment_id=experiment.id,
+            facility_name="enrich-anon",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-anon", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-anon", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -787,8 +828,8 @@ def test_enrich_with_storage_options_public_azure_and_gcs(
 
 
 def test_enrich_with_storage_options_unsupported_protocol(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -799,11 +840,11 @@ def test_enrich_with_storage_options_unsupported_protocol(
     Their `storage_options` should safely remain `None`.
     """
     # Setup Data
-    device_service.create(
-        DeviceCreate(name="enrich-dev2", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-dev2", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-2", device_name="enrich-dev2"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-2", facility_name="enrich-dev2"), user=admin_user
     )
 
     dataset_service.create(
@@ -811,8 +852,8 @@ def test_enrich_with_storage_options_unsupported_protocol(
             name="ds_none",
             level=1,
             url="local://not-s3",
-            shot_id=shot.id,
-            device_name="enrich-dev2",
+            experiment_id=experiment.id,
+            facility_name="enrich-dev2",
         ),
         user=admin_user,
     )
@@ -822,8 +863,8 @@ def test_enrich_with_storage_options_unsupported_protocol(
         return_value=None,
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-dev2", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-dev2", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -833,8 +874,8 @@ def test_enrich_with_storage_options_unsupported_protocol(
 
 
 def test_enrich_with_storage_options_url_absent_from_manifest(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -843,11 +884,11 @@ def test_enrich_with_storage_options_url_absent_from_manifest(
     Verifies that datasets whose URL is absent from the manifest resource_map
     (e.g. provider could not obtain credentials) leave storage_options as None.
     """
-    device_service.create(
-        DeviceCreate(name="enrich-dev3", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-dev3", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-3", device_name="enrich-dev3"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-3", facility_name="enrich-dev3"), user=admin_user
     )
 
     dataset_service.create(
@@ -855,8 +896,8 @@ def test_enrich_with_storage_options_url_absent_from_manifest(
             name="ds_no_creds",
             level=1,
             url="s3://bucket/data",
-            shot_id=shot.id,
-            device_name="enrich-dev3",
+            experiment_id=experiment.id,
+            facility_name="enrich-dev3",
         ),
         user=admin_user,
     )
@@ -866,8 +907,8 @@ def test_enrich_with_storage_options_url_absent_from_manifest(
         return_value=CredentialManifest(resource_map={}),
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-dev3", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-dev3", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -877,8 +918,8 @@ def test_enrich_with_storage_options_url_absent_from_manifest(
 
 
 def test_enrich_with_storage_options_public_dataset_no_credentials(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -887,11 +928,11 @@ def test_enrich_with_storage_options_public_dataset_no_credentials(
     Verifies that public datasets receive anonymous storage options without
     minting STS credentials. The credential provider must never be called.
     """
-    device_service.create(
-        DeviceCreate(name="enrich-dev5", type="Test"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="enrich-dev5", type="Test"), user=admin_user
     )
-    shot = shot_service.create(
-        ShotCreate(id="enrich-5", device_name="enrich-dev5"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="enrich-5", facility_name="enrich-dev5"), user=admin_user
     )
 
     dataset_service.create(
@@ -899,8 +940,8 @@ def test_enrich_with_storage_options_public_dataset_no_credentials(
             name="ds_public_s3",
             level=1,
             url="s3://public-bucket/data",
-            shot_id=shot.id,
-            device_name="enrich-dev5",
+            experiment_id=experiment.id,
+            facility_name="enrich-dev5",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
@@ -910,8 +951,8 @@ def test_enrich_with_storage_options_public_dataset_no_credentials(
         "fds.services.file_access_service.get_provider_for_endpoint"
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "enrich-dev5", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "enrich-dev5", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
@@ -924,17 +965,19 @@ def test_enrich_with_storage_options_public_dataset_no_credentials(
 
 
 def test_create_dataset_non_s3_url_has_no_storage_options_type(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
     """Distributions on non-S3 URLs (HTTPS, MDSplus, etc.) opt out of automated
     storage_options — the field stays ``None`` rather than getting a misleading
     fsspec_s3 default."""
-    device_service.create(DeviceCreate(name="d-https", type="Test"), user=admin_user)
-    shot_service.create(
-        ShotCreate(id="s-https", device_name="d-https"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="d-https", type="Test"), user=admin_user
+    )
+    experiment_service.create(
+        ExperimentCreate(id="s-https", facility_name="d-https"), user=admin_user
     )
 
     ds = dataset_service.create(
@@ -943,15 +986,15 @@ def test_create_dataset_non_s3_url_has_no_storage_options_type(
             level=1,
             url="https://example.org/data.csv",
             media_type="text/csv",
-            shot_id="s-https",
-            device_name="d-https",
+            experiment_id="s-https",
+            facility_name="d-https",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
     )
     assert ds.distributions[0].storage_options_type is None
 
-    models = dataset_service.get_datasets_for_shot(
+    models = dataset_service.get_datasets_for_experiment(
         "s-https", "d-https", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
@@ -960,16 +1003,18 @@ def test_create_dataset_non_s3_url_has_no_storage_options_type(
 
 
 def test_create_dataset_derives_icechunk_shape_from_media_type(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
     """Omitting ``storage_options_type`` falls back to a media-type-driven
     default: icechunk media type → icechunk_s3 on the created Distribution."""
-    device_service.create(DeviceCreate(name="d-derive", type="Test"), user=admin_user)
-    shot_service.create(
-        ShotCreate(id="s-derive", device_name="d-derive"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="d-derive", type="Test"), user=admin_user
+    )
+    experiment_service.create(
+        ExperimentCreate(id="s-derive", facility_name="d-derive"), user=admin_user
     )
 
     ds = dataset_service.create(
@@ -978,8 +1023,8 @@ def test_create_dataset_derives_icechunk_shape_from_media_type(
             level=2,
             url="s3://bucket/shots/s-derive/analysed/equilibrium",
             media_type="application/vnd.icechunk+zarr",
-            shot_id="s-derive",
-            device_name="d-derive",
+            experiment_id="s-derive",
+            facility_name="d-derive",
         ),
         user=admin_user,
     )
@@ -987,17 +1032,17 @@ def test_create_dataset_derives_icechunk_shape_from_media_type(
 
 
 def test_enrich_with_storage_options_icechunk_shape(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
     """A distribution registered with ``storage_options_type=icechunk_s3``
     yields ``IcechunkS3StorageOptions`` (not the default fsspec shape).
     """
-    device_service.create(DeviceCreate(name="ic-dev", type="Test"), user=admin_user)
-    shot = shot_service.create(
-        ShotCreate(id="ic-shot", device_name="ic-dev"), user=admin_user
+    facility_service.create(FacilityCreate(name="ic-dev", type="Test"), user=admin_user)
+    experiment = experiment_service.create(
+        ExperimentCreate(id="ic-experiment", facility_name="ic-dev"), user=admin_user
     )
 
     dataset_service.create(
@@ -1007,14 +1052,16 @@ def test_enrich_with_storage_options_icechunk_shape(
             url="s3://bucket/shots/ic-shot/analysed/equilibrium",
             endpoint_url="http://localhost:9000",
             storage_options_type=StorageOptionsType.ICECHUNK_S3,
-            shot_id=shot.id,
-            device_name="ic-dev",
+            experiment_id=experiment.id,
+            facility_name="ic-dev",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
     )
 
-    models = dataset_service.get_datasets_for_shot(shot.id, "ic-dev", user=admin_user)
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "ic-dev", user=admin_user
+    )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)
 
@@ -1028,8 +1075,8 @@ def test_enrich_with_storage_options_icechunk_shape(
 
 
 def test_enrich_with_storage_options_distribution_region_override(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
     mocker,
@@ -1050,9 +1097,12 @@ def test_enrich_with_storage_options_distribution_region_override(
         ],
     )
 
-    device_service.create(DeviceCreate(name="region-dev", type="Test"), user=admin_user)
-    shot = shot_service.create(
-        ShotCreate(id="region-shot", device_name="region-dev"), user=admin_user
+    facility_service.create(
+        FacilityCreate(name="region-dev", type="Test"), user=admin_user
+    )
+    experiment = experiment_service.create(
+        ExperimentCreate(id="region-experiment", facility_name="region-dev"),
+        user=admin_user,
     )
 
     dataset_service.create(
@@ -1062,15 +1112,15 @@ def test_enrich_with_storage_options_distribution_region_override(
             url="s3://eu-bucket/data",
             endpoint_url="http://localhost:9000",
             region="eu-west-2",
-            shot_id=shot.id,
-            device_name="region-dev",
+            experiment_id=experiment.id,
+            facility_name="region-dev",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
     )
 
-    models = dataset_service.get_datasets_for_shot(
-        shot.id, "region-dev", user=admin_user
+    models = dataset_service.get_datasets_for_experiment(
+        experiment.id, "region-dev", user=admin_user
     )
     read_models = [dataset_service.to_read_model(m) for m in models]
     enriched = dataset_service.enrich_with_storage_options(read_models, admin_user)

@@ -128,8 +128,8 @@ def ui_url(http_client: httpx.Client) -> str:
 
 
 @pytest.fixture
-def device(http_client: httpx.Client, admin_headers: dict[str, str]):
-    """A device that exists only for one test, removed afterwards.
+def facility(http_client: httpx.Client, admin_headers: dict[str, str]):
+    """A facility that exists only for one test, removed afterwards.
 
     Named uniquely so a failed run cannot collide with the next one, and so
     these tests are safe to point at a deployment holding real data.
@@ -139,7 +139,7 @@ def device(http_client: httpx.Client, admin_headers: dict[str, str]):
     def make(access_level: str = "public") -> dict:
         name = f"smoke-{uuid.uuid4().hex[:10]}"
         response = http_client.post(
-            f"{FDS_URL}/devices/",
+            f"{FDS_URL}/facilities/",
             headers=admin_headers,
             json={
                 "name": name,
@@ -155,32 +155,34 @@ def device(http_client: httpx.Client, admin_headers: dict[str, str]):
     yield make
 
     for name in created:
-        _remove_device(http_client, admin_headers, name)
+        _remove_facility(http_client, admin_headers, name)
 
 
-def _remove_device(
+def _remove_facility(
     http_client: httpx.Client, admin_headers: dict[str, str], name: str
 ) -> None:
-    """Empty a device, then delete it, checking every step.
+    """Empty a facility, then delete it, checking every step.
 
-    A device holding shots cannot be deleted, by design. Cleanup that ignored
+    A facility holding experiments cannot be deleted, by design. Cleanup that ignored
     its own failures is how that came to be a 500 nobody noticed, so each
     response is asserted and every run leaves the catalogue as it found it.
     """
-    shots = http_client.get(f"{FDS_URL}/devices/{name}/shots", headers=admin_headers)
-    if shots.status_code == 404:
+    experiments = http_client.get(
+        f"{FDS_URL}/facilities/{name}/experiments", headers=admin_headers
+    )
+    if experiments.status_code == 404:
         return  # the test deleted it itself, which is the thing it was testing
-    assert shots.status_code == 200, shots.text
+    assert experiments.status_code == 200, experiments.text
 
-    for shot in shots.json():
-        base = f"{FDS_URL}/devices/{name}/shots/{shot['id']}"
+    for experiment in experiments.json():
+        base = f"{FDS_URL}/facilities/{name}/experiments/{experiment['id']}"
         _remove_all(http_client, admin_headers, f"{base}/collections", "collections")
         _remove_all(http_client, admin_headers, f"{base}/datasets", "datasets")
 
         removed = http_client.delete(base, headers=admin_headers)
         assert removed.status_code == 204, removed.text
 
-    removed = http_client.delete(f"{FDS_URL}/devices/{name}", headers=admin_headers)
+    removed = http_client.delete(f"{FDS_URL}/facilities/{name}", headers=admin_headers)
     assert removed.status_code in (204, 404), removed.text
 
 

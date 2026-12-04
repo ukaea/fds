@@ -6,17 +6,17 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.coverage import Coverage
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
-from fds.models.shot import ShotCreate, ShotUpdate
+from fds.models.experiment import ExperimentCreate, ExperimentUpdate
+from fds.models.facility import FacilityCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.reference_service import CALIBRATION, GEOMETRY, ReferenceService
-from fds.services.shot_service import ShotService
 
-DEVICE = "MAST"
+FACILITY = "MAST"
 
-# Shot ids mapped to shot_at; the timeline drives range and date matching.
-SHOT_TIMES = {
+# Experiment ids mapped to started_at; the timeline drives range and date matching.
+EXPERIMENT_TIMES = {
     "100": datetime(2008, 1, 1),
     "150": datetime(2008, 6, 1),
     "200": datetime(2009, 1, 1),
@@ -30,9 +30,9 @@ def datasets_fixture(session: Session) -> DatasetService:
     return DatasetService(session)
 
 
-@pytest.fixture(name="shots")
-def shots_fixture(session: Session) -> ShotService:
-    return ShotService(session)
+@pytest.fixture(name="experiments")
+def experiments_fixture(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 @pytest.fixture(name="geometry")
@@ -55,14 +55,14 @@ def make_cal_version_fixture(datasets: DatasetService, admin_user: Authenticated
         coverage: Coverage,
         *,
         stage: int | None = None,
-        shot_id: str | None = None,
+        experiment_id: str | None = None,
     ):
         return datasets.create(
             DatasetCreate(
                 name=name,
                 level=0,
-                device_name=DEVICE,
-                shot_id=shot_id,
+                facility_name=FACILITY,
+                experiment_id=experiment_id,
                 calibration_roles=roles,
                 calibration_stage=stage,
                 applies_to=coverage,
@@ -74,35 +74,42 @@ def make_cal_version_fixture(datasets: DatasetService, admin_user: Authenticated
     return make
 
 
-@pytest.fixture(name="device")
-def device_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
-    """Create the MAST device, the SHOT_TIMES timeline, and one undated shot."""
-    DeviceService(session).create(DeviceCreate(name=DEVICE, type="Tokamak"), admin_user)
-    shots = ShotService(session)
-    for shot_id, shot_at in SHOT_TIMES.items():
-        shots.create(
-            ShotCreate(id=shot_id, device_name=DEVICE, shot_at=shot_at), admin_user
+@pytest.fixture(name="facility")
+def facility_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
+    """Create the MAST facility, the EXPERIMENT_TIMES timeline, and one undated experiment."""
+    FacilityService(session).create(
+        FacilityCreate(name=FACILITY, type="Tokamak"), admin_user
+    )
+    experiments = ExperimentService(session)
+    for experiment_id, started_at in EXPERIMENT_TIMES.items():
+        experiments.create(
+            ExperimentCreate(
+                id=experiment_id, facility_name=FACILITY, started_at=started_at
+            ),
+            admin_user,
         )
-    shots.create(ShotCreate(id="undated", device_name=DEVICE), admin_user)
+    experiments.create(
+        ExperimentCreate(id="undated", facility_name=FACILITY), admin_user
+    )
 
 
 @pytest.fixture(name="make_version")
 def make_version_fixture(datasets: DatasetService, admin_user: AuthenticatedUser):
-    """Create a MAST geometry version; pass ``shot_id`` to make it shot-level."""
+    """Create a MAST geometry version; pass ``experiment_id`` to make it experiment-level."""
 
     def make(
         name: str,
         roles: list[str],
         coverage: Coverage,
         *,
-        shot_id: str | None = None,
+        experiment_id: str | None = None,
     ):
         return datasets.create(
             DatasetCreate(
                 name=name,
                 level=0,
-                device_name=DEVICE,
-                shot_id=shot_id,
+                facility_name=FACILITY,
+                experiment_id=experiment_id,
                 geometry_roles=roles,
                 applies_to=coverage,
                 url=f"s3://geometry/{name}.nc",
@@ -117,7 +124,7 @@ def make_version_fixture(datasets: DatasetService, admin_user: AuthenticatedUser
 def make_global_version_fixture(
     datasets: DatasetService, admin_user: AuthenticatedUser
 ):
-    """Create a global (no-device) geometry version."""
+    """Create a global (no-facility) geometry version."""
 
     def make(name: str, roles: list[str], coverage: Coverage):
         return datasets.create(
@@ -136,15 +143,15 @@ def make_global_version_fixture(
 
 @pytest.fixture(name="make_signal")
 def make_signal_fixture(datasets: DatasetService, admin_user: AuthenticatedUser):
-    """Create a shot-level MAST signal referencing ``references``."""
+    """Create an experiment-level MAST signal referencing ``references``."""
 
-    def make(references: list[str], *, shot_id: str = "150", name: str = "Te"):
+    def make(references: list[str], *, experiment_id: str = "150", name: str = "Te"):
         return datasets.create(
             DatasetCreate(
                 name=name,
                 level=2,
-                device_name=DEVICE,
-                shot_id=shot_id,
+                facility_name=FACILITY,
+                experiment_id=experiment_id,
                 geometry_references=references,
                 url="s3://signals/te.zarr",
             ),
@@ -154,36 +161,42 @@ def make_signal_fixture(datasets: DatasetService, admin_user: AuthenticatedUser)
     return make
 
 
-@pytest.fixture(name="get_shot")
-def get_shot_fixture(shots: ShotService):
-    """Look up a MAST shot by id."""
+@pytest.fixture(name="get_experiment")
+def get_experiment_fixture(experiments: ExperimentService):
+    """Look up a MAST experiment by id."""
 
-    def get(shot_id: str):
-        return shots.get((DEVICE, shot_id))
+    def get(experiment_id: str):
+        return experiments.get((FACILITY, experiment_id))
 
     return get
 
 
-@pytest.fixture(name="update_shot")
-def update_shot_fixture(shots: ShotService, admin_user: AuthenticatedUser):
-    """Update a MAST shot's fields."""
+@pytest.fixture(name="update_experiment")
+def update_experiment_fixture(
+    experiments: ExperimentService, admin_user: AuthenticatedUser
+):
+    """Update a MAST experiment's fields."""
 
-    def update(shot_id: str, **fields):
-        return shots.update(
-            shot_id=shot_id,
-            device_name=DEVICE,
-            obj_in=ShotUpdate(**fields),
+    def update(experiment_id: str, **fields):
+        return experiments.update(
+            experiment_id=experiment_id,
+            facility_name=FACILITY,
+            obj_in=ExperimentUpdate(**fields),
             user=admin_user,
         )
 
     return update
 
 
-@pytest.fixture(name="delete_shot")
-def delete_shot_fixture(shots: ShotService, admin_user: AuthenticatedUser):
-    """Delete a MAST shot."""
+@pytest.fixture(name="delete_experiment")
+def delete_experiment_fixture(
+    experiments: ExperimentService, admin_user: AuthenticatedUser
+):
+    """Delete a MAST experiment."""
 
-    def delete(shot_id: str):
-        return shots.delete(shot_id, user=admin_user, device_name=DEVICE)
+    def delete(experiment_id: str):
+        return experiments.delete(
+            experiment_id, user=admin_user, facility_name=FACILITY
+        )
 
     return delete

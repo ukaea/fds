@@ -4,13 +4,13 @@ from datetime import datetime
 
 from fastapi.testclient import TestClient
 
-from fds.models.coverage import Coverage, DateRange, ShotRange
+from fds.models.coverage import Coverage, DateRange, ExperimentRange
 from fds.models.dataset import DatasetCreate
 from fds.models.policy import AccessLevel
 from fds.services.jsonld import map_dataset_to_dcat
 from tests.conftest import resource
 
-THOMSON = Coverage(shot_ranges=[ShotRange(from_shot="150")])
+THOMSON = Coverage(experiment_ranges=[ExperimentRange(from_experiment="150")])
 
 
 def test_include_geometry_off_by_default(
@@ -59,7 +59,7 @@ def test_multi_role_bundle_deduped(
     test_client: TestClient, make_version, make_signal, admin_user_token: dict
 ):
     roles = ["thomson_positions", "bolometer_chords"]
-    bundle = make_version("bundle", roles, Coverage(shots=["150"]))
+    bundle = make_version("bundle", roles, Coverage(experiments=["150"]))
     signal = make_signal(roles)
     resp = test_client.get(
         f"/v1/datasets/{signal.id}?include_geometry=true",
@@ -107,7 +107,7 @@ def test_include_geometry_resolves_only_readable_versions(
     draft = datasets.create(
         DatasetCreate(
             name="thomson_geometry_draft",
-            device_name="MAST",
+            facility_name="MAST",
             geometry_roles=["thomson_fibres"],
             applies_to=THOMSON,
             access_level=AccessLevel.RESTRICTED,

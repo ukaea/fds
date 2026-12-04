@@ -1,9 +1,9 @@
-class DeviceNotFoundError(ValueError):
-    """Raised when a device is not found in the database."""
+class FacilityNotFoundError(ValueError):
+    """Raised when a facility is not found in the database."""
 
 
-class ShotContextError(ValueError):
-    """Raised when a shot is accessed in an incorrect context (e.g. wrong device)."""
+class ExperimentContextError(ValueError):
+    """Raised when an experiment is accessed in an incorrect context (e.g. wrong facility)."""
 
 
 class ForbiddenError(Exception):

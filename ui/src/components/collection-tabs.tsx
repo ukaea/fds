@@ -3,14 +3,14 @@
 import { KeyboardEvent, ReactNode, useRef, useSyncExternalStore } from 'react';
 import { Collection } from '@/lib/types';
 
-const KEY_PREFIX = 'shot-collection-tab:';
+const KEY_PREFIX = 'experiment-collection-tab:';
 const listeners = new Set<() => void>();
 // Kept here too, for browsers that refuse storage: the open tab is then kept for
 // as long as the page is open.
 const memory = new Map<string, string>();
 
-function storageKey(deviceName: string): string {
-  return `${KEY_PREFIX}${deviceName}`;
+function storageKey(facilityName: string): string {
+  return `${KEY_PREFIX}${facilityName}`;
 }
 
 // Another browser tab opening a Collection opens it here too.
@@ -26,8 +26,8 @@ function subscribe(listener: () => void) {
   };
 }
 
-function readOpen(deviceName: string): string {
-  const key = storageKey(deviceName);
+function readOpen(facilityName: string): string {
+  const key = storageKey(facilityName);
   try {
     return localStorage.getItem(key) ?? memory.get(key) ?? '';
   } catch {
@@ -35,8 +35,8 @@ function readOpen(deviceName: string): string {
   }
 }
 
-function saveOpen(deviceName: string, name: string): void {
-  const key = storageKey(deviceName);
+function saveOpen(facilityName: string, name: string): void {
+  const key = storageKey(facilityName);
   memory.set(key, name);
   try {
     localStorage.setItem(key, name);
@@ -47,22 +47,22 @@ function saveOpen(deviceName: string, name: string): void {
 }
 
 /**
- * A shot's Collections as tabs, in the order the catalogue lists them, one shown
- * at a time. The open tab is kept in this browser for the device, by Collection
- * name, so the next shot of the device opens on the same Collection when it has
+ * An experiment's Collections as tabs, in the order the catalogue lists them, one shown
+ * at a time. The open tab is kept in this browser for the facility, by Collection
+ * name, so the next experiment of the facility opens on the same Collection when it has
  * one of that name, and on the first otherwise.
  */
 export function CollectionTabs({
-  deviceName,
+  facilityName,
   collections,
   children,
 }: {
-  deviceName: string;
+  facilityName: string;
   collections: Collection[];
   children: (collection: Collection) => ReactNode;
 }) {
   // Empty on the server, which cannot know what this browser stored.
-  const openName = useSyncExternalStore(subscribe, () => readOpen(deviceName), () => '');
+  const openName = useSyncExternalStore(subscribe, () => readOpen(facilityName), () => '');
   const open = collections.find((c) => c.name === openName) ?? collections[0];
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -71,7 +71,7 @@ export function CollectionTabs({
     const target = index + step;
     if (step === 0 || target < 0 || target >= collections.length) return;
     event.preventDefault();
-    saveOpen(deviceName, collections[target].name);
+    saveOpen(facilityName, collections[target].name);
     tabRefs.current[target]?.focus();
   }
 
@@ -99,7 +99,7 @@ export function CollectionTabs({
               aria-selected={selected}
               aria-controls={`collection-panel-${collection.id}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => saveOpen(deviceName, collection.name)}
+              onClick={() => saveOpen(facilityName, collection.name)}
               onKeyDown={(event) => onKeyDown(event, index)}
               className={`px-4 py-2 -mb-px border-b-2 text-sm transition-colors ${
                 selected

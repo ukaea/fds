@@ -10,11 +10,11 @@ A Source is not one kind of thing in the provenance graph. Its `kind` decides wh
 | `description` | string | No | Extended description of the code or diagnostic |
 | `kind` | enum | Yes | `software`, `instrument`, `person`, or `organization`. See below |
 | `persistent_identifier` | string | No | ORCID for a person, ROR for an organisation, PIDINST for an instrument, a DOI or Software Heritage ID for software. See [Persistent identifiers](../dcat-jsonld.md#persistent-identifiers) |
-| `device_name` | string | No | Optionally link the source to a device; global if omitted |
-| `access_level` | enum | No | `public`, `embargoed`, or `restricted`. A source has no data, so `embargoed` reads as `public`. Inherits from the linked device if null; a source linked to no device is restricted |
-| `read_roles` | list[string] | No | Roles that may read a restricted source. Inherits from the linked device if null |
-| `write_roles` | list[string] | No | Roles that may change or delete the source; only `fds-admin` sets it. Inherits from the linked device if null |
-| `allowed_idps` | list[string] | No | Trusted identity-provider issuers. Inherits from the linked device if null |
+| `facility_name` | string | No | Optionally link the source to a facility; global if omitted |
+| `access_level` | enum | No | `public`, `embargoed`, or `restricted`. A source has no data, so `embargoed` reads as `public`. Inherits from the linked facility if null; a source linked to no facility is restricted |
+| `read_roles` | list[string] | No | Roles that may read a restricted source. Inherits from the linked facility if null |
+| `write_roles` | list[string] | No | Roles that may change or delete the source; only `fds-admin` sets it. Inherits from the linked facility if null |
+| `allowed_idps` | list[string] | No | Trusted identity-provider issuers. Inherits from the linked facility if null |
 
 ## Kinds
 

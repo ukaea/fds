@@ -5,14 +5,14 @@ from fds.core.audit import ACTIONS
 from fds.core.context import request_context, set_actor
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate, DatasetUpdate
-from fds.models.device import Device, DeviceCreate, DeviceUpdate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import Facility, FacilityCreate, FacilityUpdate
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
 def audit_lines(lines: list[dict], action: str | None = None) -> list[dict]:
@@ -24,41 +24,44 @@ def audit_lines(lines: list[dict], action: str | None = None) -> list[dict]:
 
 @pytest.fixture
 def seeded(session: Session, admin_user: AuthenticatedUser):
-    """A device and a shot to hang datasets and collections off."""
-    device = DeviceService(session).create(DeviceCreate(name="mast"), admin_user)
-    shot = ShotService(session).create(
-        ShotCreate(id="30420", device_name="mast"), admin_user
+    """A facility and an experiment to hang datasets and collections off."""
+    facility = FacilityService(session).create(FacilityCreate(name="mast"), admin_user)
+    experiment = ExperimentService(session).create(
+        ExperimentCreate(id="30420", facility_name="mast"), admin_user
     )
-    return device, shot
+    return facility, experiment
 
 
 class TestMutationsAreRecorded:
     def test_create_names_the_resource(self, session, admin_user, log_lines):
-        device = DeviceService(session).create(DeviceCreate(name="mast"), admin_user)
+        facility = FacilityService(session).create(
+            FacilityCreate(name="mast"), admin_user
+        )
 
-        (line,) = audit_lines(log_lines(), "device.insert")
-        assert line["resource_type"] == "device"
+        (line,) = audit_lines(log_lines(), "facility.insert")
+        assert line["resource_type"] == "facility"
         assert line["operation"] == "insert"
         assert line["name"] == "mast"
         # The row's own id, not a literal: the tests share one database and
         # sequences are not rewound between them.
-        assert line["id"] == device.id
+        assert line["id"] == facility.id
 
     def test_delete_is_recorded(self, session, admin_user, log_lines):
-        service = DeviceService(session)
-        device = service.create(DeviceCreate(name="mast"), admin_user)
+        service = FacilityService(session)
+        facility = service.create(FacilityCreate(name="mast"), admin_user)
         log_lines()
 
-        service.delete(device.name, admin_user)
+        service.delete(facility.name, admin_user)
 
-        (line,) = audit_lines(log_lines(), "device.delete")
+        (line,) = audit_lines(log_lines(), "facility.delete")
         assert line["name"] == "mast"
 
-    def test_shot_and_dataset_creates_are_recorded(
+    def test_experiment_and_dataset_creates_are_recorded(
         self, session, admin_user, seeded, log_lines
     ):
         DatasetService(session).create(
-            DatasetCreate(name="ip", shot_id="30420", device_name="mast"), admin_user
+            DatasetCreate(name="ip", experiment_id="30420", facility_name="mast"),
+            admin_user,
         )
 
         actions = {line["event"] for line in audit_lines(log_lines())}
@@ -69,10 +72,11 @@ class TestMutationsAreRecorded:
     ):
         """add_dataset writes a join row, not a Collection row."""
         dataset = DatasetService(session).create(
-            DatasetCreate(name="ip", shot_id="30420", device_name="mast"), admin_user
+            DatasetCreate(name="ip", experiment_id="30420", facility_name="mast"),
+            admin_user,
         )
         collection = CollectionService(session).create(
-            CollectionCreate(name="cal", shot_id="30420", device_name="mast"),
+            CollectionCreate(name="cal", experiment_id="30420", facility_name="mast"),
             admin_user,
         )
         log_lines()
@@ -106,19 +110,19 @@ class TestPolicyChanges:
         thing it exists to record. The service path loads via get() first, so
         this passes; it fails silently if that ever changes.
         """
-        service = DeviceService(session)
-        device = service.create(
-            DeviceCreate(name="mast", access_level=AccessLevel.EMBARGOED), admin_user
+        service = FacilityService(session)
+        facility = service.create(
+            FacilityCreate(name="mast", access_level=AccessLevel.EMBARGOED), admin_user
         )
         log_lines()
 
         service.update(
-            device_name=device.name,
-            obj_in=DeviceUpdate(access_level=AccessLevel.PUBLIC),
+            facility_name=facility.name,
+            obj_in=FacilityUpdate(access_level=AccessLevel.PUBLIC),
             user=admin_user,
         )
 
-        (line,) = audit_lines(log_lines(), "device.update")
+        (line,) = audit_lines(log_lines(), "facility.update")
         assert line["access_level_before"] == "embargoed"
         assert line["access_level_after"] == "public"
         assert "access_level" in line["changed_fields"]
@@ -127,17 +131,17 @@ class TestPolicyChanges:
         self, session, admin_user, log_lines
     ):
         """Free text must not reach the log, only the fact that it changed."""
-        service = DeviceService(session)
-        device = service.create(DeviceCreate(name="mast"), admin_user)
+        service = FacilityService(session)
+        facility = service.create(FacilityCreate(name="mast"), admin_user)
         log_lines()
 
         service.update(
-            device_name=device.name,
-            obj_in=DeviceUpdate(description="a very long description"),
+            facility_name=facility.name,
+            obj_in=FacilityUpdate(description="a very long description"),
             user=admin_user,
         )
 
-        (line,) = audit_lines(log_lines(), "device.update")
+        (line,) = audit_lines(log_lines(), "facility.update")
         assert "description" in line["changed_fields"]
         assert "a very long description" not in str(line)
 
@@ -161,7 +165,7 @@ class TestRenames:
 
 class TestTransactionBoundaries:
     def test_rollback_emits_nothing(self, session, log_lines):
-        session.add(Device(name="never-committed"))
+        session.add(Facility(name="never-committed"))
         session.flush()
         session.rollback()
 
@@ -169,9 +173,9 @@ class TestTransactionBoundaries:
 
     def test_write_outside_a_request_still_audits(self, session, admin_user, log_lines):
         """The demo script and any future CLI go through the same listener."""
-        DeviceService(session).create(DeviceCreate(name="mast"), admin_user)
+        FacilityService(session).create(FacilityCreate(name="mast"), admin_user)
 
-        (line,) = audit_lines(log_lines(), "device.insert")
+        (line,) = audit_lines(log_lines(), "facility.insert")
         assert line["actor_id"] is None
 
 
@@ -182,7 +186,7 @@ class TestActor:
         user = AuthenticatedUser(id="hashed-subject", roles=("fds-admin",))
         with request_context():
             set_actor(user)
-            DeviceService(session).create(DeviceCreate(name="mast"), admin_user)
+            FacilityService(session).create(FacilityCreate(name="mast"), admin_user)
 
-            (line,) = audit_lines(log_lines(), "device.insert")
+            (line,) = audit_lines(log_lines(), "facility.insert")
             assert line["actor_id"] == "hashed-subject"

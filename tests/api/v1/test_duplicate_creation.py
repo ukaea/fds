@@ -6,68 +6,70 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.dataset import Dataset
-from fds.models.device import Device
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.source_service import SourceService
 
 
-def test_duplicate_device_creation(
+def test_duplicate_facility_creation(
     test_client: TestClient, admin_user_token: dict[str, str]
 ):
     """
-    Test that creating a duplicate device returns 409 Conflict.
+    Test that creating a duplicate facility returns 409 Conflict.
     """
-    device_data = {
-        "name": "duplicate-device-1",
-        "description": "Test device for duplication",
+    facility_data = {
+        "name": "duplicate-facility-1",
+        "description": "Test facility for duplication",
         "type": "tokamak",
     }
 
     # First creation - should succeed
     response = test_client.post(
-        "/v1/devices/",
+        "/v1/facilities/",
         headers=admin_user_token,
-        json=device_data,
+        json=facility_data,
     )
     assert response.status_code == 201
 
     # Second creation - should fail with 409
     response = test_client.post(
-        "/v1/devices/",
+        "/v1/facilities/",
         headers=admin_user_token,
-        json=device_data,
+        json=facility_data,
     )
     assert response.status_code == 409
     assert "already exists" in response.json()["detail"]
 
 
-def test_duplicate_shot_creation(
+def test_duplicate_experiment_creation(
     test_client: TestClient, admin_user_token: dict[str, str], session: Session
 ):
     """
-    Test that creating a duplicate shot returns 409 Conflict.
+    Test that creating a duplicate experiment returns 409 Conflict.
     """
-    device = Device(name="duplicate-shot-device", description="Test", type="tokamak")
-    session.add(device)
+    facility = Facility(
+        name="duplicate-experiment-facility", description="Test", type="tokamak"
+    )
+    session.add(facility)
     session.commit()
 
-    shot_data = {"id": "1000", "device_name": "duplicate-shot-device"}
+    experiment_data = {"id": "1000", "facility_name": "duplicate-experiment-facility"}
 
     # First creation
     response = test_client.post(
-        "/v1/devices/duplicate-shot-device/shots/",
+        "/v1/facilities/duplicate-experiment-facility/experiments/",
         headers=admin_user_token,
-        json=shot_data,
+        json=experiment_data,
     )
     assert response.status_code == 201
 
     # Second creation
     response = test_client.post(
-        "/v1/devices/duplicate-shot-device/shots/",
+        "/v1/facilities/duplicate-experiment-facility/experiments/",
         headers=admin_user_token,
-        json=shot_data,
+        json=experiment_data,
     )
     assert response.status_code == 409
     assert "already exists" in response.json()["detail"]
@@ -79,17 +81,17 @@ def test_duplicate_dataset_name_allowed_with_different_activities(
     """
     Two datasets with the same name in the same context are permitted when
     attributed to different Activities — e.g. two JINTRAC simulations both producing an
-    'equilibrium' IDS on the same shot. Dataset identity is the internal id, not
+    'equilibrium' IDS on the same experiment. Dataset identity is the internal id, not
     the name, so the name alone does not have to be unique.
     """
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
 
-    device = Device(name="dup-ds-device", description="Test", type="tokamak")
-    session.add(device)
+    facility = Facility(name="dup-ds-facility", description="Test", type="tokamak")
+    session.add(facility)
     session.commit()
 
-    shot = Shot(id="2000", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="2000", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     source = SourceService(session).create(
@@ -106,7 +108,7 @@ def test_duplicate_dataset_name_allowed_with_different_activities(
     )
 
     response1 = test_client.post(
-        "/v1/devices/dup-ds-device/shots/2000/datasets",
+        "/v1/facilities/dup-ds-facility/experiments/2000/datasets",
         headers=admin_user_token,
         json={
             "name": "equilibrium",
@@ -118,7 +120,7 @@ def test_duplicate_dataset_name_allowed_with_different_activities(
     assert response1.status_code == 201
 
     response2 = test_client.post(
-        "/v1/devices/dup-ds-device/shots/2000/datasets",
+        "/v1/facilities/dup-ds-facility/experiments/2000/datasets",
         headers=admin_user_token,
         json={
             "name": "equilibrium",
@@ -137,18 +139,18 @@ def test_duplicate_dataset_name_rejected_without_activity(
     """
     Two unattributed datasets with the same name in the same context conflict.
     """
-    device = Device(name="dup-ds-device-2", description="Test", type="tokamak")
-    session.add(device)
+    facility = Facility(name="dup-ds-facility-2", description="Test", type="tokamak")
+    session.add(facility)
     session.commit()
 
-    shot = Shot(id="2001", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="2001", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     dataset_data = {"name": "raw", "url": "s3://test/raw", "level": 0}
 
     response1 = test_client.post(
-        "/v1/devices/dup-ds-device-2/shots/2001/datasets",
+        "/v1/facilities/dup-ds-facility-2/experiments/2001/datasets",
         headers=admin_user_token,
         json=dataset_data,
     )
@@ -158,7 +160,7 @@ def test_duplicate_dataset_name_rejected_without_activity(
     assert response1.json().get("origin") is None
 
     response2 = test_client.post(
-        "/v1/devices/dup-ds-device-2/shots/2001/datasets",
+        "/v1/facilities/dup-ds-facility-2/experiments/2001/datasets",
         headers=admin_user_token,
         json=dataset_data,
     )
@@ -173,15 +175,15 @@ def test_federated_dataset_may_share_a_local_name(
     local dataset of the same name, but does conflict with a second copy from
     that same catalogue.
     """
-    device = Device(name="dup-ds-device-3", description="Test", type="tokamak")
-    session.add(device)
+    facility = Facility(name="dup-ds-facility-3", description="Test", type="tokamak")
+    session.add(facility)
     session.commit()
 
-    shot = Shot(id="2002", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="2002", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
-    url = "/v1/devices/dup-ds-device-3/shots/2002/datasets"
+    url = "/v1/facilities/dup-ds-facility-3/experiments/2002/datasets"
     local = {"name": "raw", "url": "s3://local/raw", "level": 0}
     federated = {
         "name": "raw",
@@ -208,16 +210,30 @@ def test_local_dataset_uniqueness_is_enforced_by_the_database(session: Session):
     with the same name and context. SQL treats NULLs as distinct, so this needs
     its own index over rows with no origin.
     """
-    device = Device(name="dup-ds-device-4", description="Test", type="tokamak")
-    session.add(device)
+    facility = Facility(name="dup-ds-facility-4", description="Test", type="tokamak")
+    session.add(facility)
     session.commit()
-    shot = Shot(id="2003", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="2003", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
-    session.add(Dataset(name="raw", device_name=device.name, shot_id=shot.id, level=0))
+    session.add(
+        Dataset(
+            name="raw",
+            facility_name=facility.name,
+            experiment_id=experiment.id,
+            level=0,
+        )
+    )
     session.commit()
-    session.add(Dataset(name="raw", device_name=device.name, shot_id=shot.id, level=0))
+    session.add(
+        Dataset(
+            name="raw",
+            facility_name=facility.name,
+            experiment_id=experiment.id,
+            level=0,
+        )
+    )
     with pytest.raises(IntegrityError):
         session.commit()
     session.rollback()

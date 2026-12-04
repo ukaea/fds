@@ -25,15 +25,15 @@ from sqlmodel import (
 from fds.models.activity import Activity, ActivityType
 from fds.models.collection import Collection
 from fds.models.dataset import Dataset
+from fds.models.experiment import Experiment
 from fds.models.property_rows import (
     CollectionProperty,
     DatasetProperty,
+    ExperimentProperty,
     PropertyRowMixin,
-    ShotProperty,
 )
 from fds.models.scientific_metadata import PATH_SEPARATOR, PROPERTY_SEPARATOR
-from fds.models.scope import CatalogueScope, DeviceScope
-from fds.models.shot import Shot
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.models.source import Source
 from fds.services.exceptions import FDSValidationError
 
@@ -173,7 +173,7 @@ def property_conditions(
 
 
 PROPERTY_ROWS: dict[type[SQLModel], type[PropertyRowMixin]] = {
-    Shot: ShotProperty,
+    Experiment: ExperimentProperty,
     Dataset: DatasetProperty,
     Collection: CollectionProperty,
 }
@@ -327,7 +327,7 @@ def property_clauses(
     When several filters name properties in the same group, one entry of that
     group has to match all of them. ``nbi.beam.source:SW`` with a minimum of
     1.5 on ``nbi.beam.power`` asks for a beam that is SW and ran at 1.5 MW or
-    more. A shot where the SW beam ran at 1.4 MW while the SS beam ran at
+    more. An experiment where the SW beam ran at 1.4 MW while the SS beam ran at
     1.6 MW does not match. Asking about two entries at once, such as two beams
     that both ran above 1.5 MW, belongs with the extent predicates in a
     structured search rather than in a query string.
@@ -400,37 +400,37 @@ def policy_tuple_clause(
 
 
 def scope_clauses(
-    device_column: Any, shot_column: Any, scope: CatalogueScope | DeviceScope
+    facility_column: Any, experiment_column: Any, scope: CatalogueScope | FacilityScope
 ) -> list[ColumnElement[bool]]:
     """The clauses that keep only the kind of record ``scope`` asks for.
 
-    A global record names no device, a device-level record names a device but no
-    shot, and a shot-level record names both. Which device a listing is under is
-    left to its own clauses, so ``DEVICE`` means the same under a device as at
+    A global record names no facility, a facility-level record names a facility but no
+    experiment, and an experiment-level record names both. Which facility a listing is under is
+    left to its own clauses, so ``FACILITY`` means the same under a facility as at
     the root.
     """
     match CatalogueScope(scope.value):
         case CatalogueScope.GLOBAL:
-            return [device_column.is_(None)]
-        case CatalogueScope.DEVICE:
-            return [device_column.is_not(None), shot_column.is_(None)]
-        case CatalogueScope.SHOT:
-            return [shot_column.is_not(None)]
+            return [facility_column.is_(None)]
+        case CatalogueScope.FACILITY:
+            return [facility_column.is_not(None), experiment_column.is_(None)]
+        case CatalogueScope.EXPERIMENT:
+            return [experiment_column.is_not(None)]
         case CatalogueScope.ALL:
             return []
 
 
-def shot_id_prefix_clauses(
-    shot_column: Any, shot_id_prefix: str | None
+def experiment_id_prefix_clauses(
+    experiment_column: Any, experiment_id_prefix: str | None
 ) -> list[ColumnElement[bool]]:
-    """Keep the records on a shot whose ID starts with ``shot_id_prefix``.
+    """Keep the records on an experiment whose ID starts with ``experiment_id_prefix``.
 
-    ``304`` keeps the records on shots 30420 and 30421 but not on 30520. A record
-    on no shot never matches.
+    ``304`` keeps the records on experiments 30420 and 30421 but not on 30520. A record
+    on no experiment never matches.
     """
-    if not shot_id_prefix:
+    if not experiment_id_prefix:
         return []
-    return [shot_column.startswith(shot_id_prefix, autoescape=True)]
+    return [experiment_column.startswith(experiment_id_prefix, autoescape=True)]
 
 
 def activity_clauses(

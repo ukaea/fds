@@ -47,7 +47,7 @@ def create_activity(
     Datasets' ids under ``outputs``, in the order the request gave them.
     Inputs, instruments, agents and delegations can also be added or removed
     later via the sub-resources below. Creating one with outputs needs write access to
-    the device or shot of each; creating one without needs fds-admin.
+    the facility or experiment of each; creating one without needs fds-admin.
     """
     activity = activity_service.create(activity_in, user)
     return ActivityCreated.model_validate(

@@ -11,11 +11,11 @@ The same endpoint serves two representations depending on the `Accept` header:
 | `application/json` (default) | FDS relational JSON | Application code, API clients |
 | `application/ld+json` | JSON-LD mapped to DCAT + PROV-O | Catalogues, semantic search, DOI registration |
 
-JSON-LD is supported on **Device**, **Shot**, **Dataset**, and **Collection** endpoints:
+JSON-LD is supported on **Facility**, **Experiment**, **Dataset**, and **Collection** endpoints:
 
 ```http
-GET /v1/devices/{device}
-GET /v1/devices/{device}/shots/{shot_id}
+GET /v1/facilities/{facility}
+GET /v1/facilities/{facility}/experiments/{experiment_id}
 GET /v1/datasets/{id}
 GET /v1/collections/{id}
 Accept: application/ld+json
@@ -48,13 +48,13 @@ GET /datasets/{id}
 GET /collections/{id}
 GET /sources/{id}
 GET /activities/{id}
-GET /devices/{device}
-GET /devices/{device}/shots/{shot_id}
+GET /facilities/{facility}
+GET /facilities/{facility}/experiments/{experiment_id}
 GET /catalog
 ```
 
 `/catalog` names the catalogue of everything the service holds, whose `dcat:catalog` lists its
-devices. `/v1/catalog` serves the same document through the API.
+facilities. `/v1/catalog` serves the same document through the API.
 
 A version belongs to the contract between the service and a client, not to a dataset, so putting
 one in the name would give the same dataset a second identifier every time the API moved on. The
@@ -64,7 +64,7 @@ published as identifiers.
 ### Persistent identifiers
 
 A record can also carry an identifier registered for it elsewhere, in `persistent_identifier`:
-a DOI for a dataset, collection or shot, an instrument identifier (PIDINST) for a device or
+a DOI for a dataset, collection or experiment, an instrument identifier (PIDINST) for a facility or
 diagnostic, ORCID for a person, ROR for an organisation. FDS stores it; registering it is up
 to the record's owners.
 
@@ -84,7 +84,7 @@ resolvers. It is published as `adms:identifier`, while `dct:identifier` stays FD
 
 A value in any other form is published exactly as given and is not turned into a link.
 
-A dataset, collection or shot can also record when it was formally published, in `issued`.
+A dataset, collection or experiment can also record when it was formally published, in `issued`.
 That is the date a citation gives, published as the resource's own `dct:issued`
 (`{"@value": "2024-03-01", "@type": "xsd:date"}`). It is distinct from the catalogue record's
 `issued`, which is when FDS listed the resource.
@@ -133,7 +133,7 @@ in front of the UI never answers one with the other.
 
 ## The resource and FDS's record of it
 
-A Device, Shot, Dataset or Collection document holds two nodes in an `@graph`. One is the
+A Facility, Experiment, Dataset or Collection document holds two nodes in an `@graph`. One is the
 resource, carrying what its provider said about it. The other is a `dcat:CatalogRecord`: FDS's
 entry for that resource, saying when FDS listed it (`dct:issued`) and when FDS last changed the
 entry (`dct:modified`).
@@ -144,14 +144,14 @@ entry (`dct:modified`).
   "@graph": [
     {
       "@type": "dcat:Catalog",
-      "@id": "https://example.org/devices/mast/shots/28352",
+      "@id": "https://example.org/facilities/mast/experiments/28352",
       "title": "Shot 28352",
       "dct:temporal": {"@type": "dct:PeriodOfTime", "startDate": "2012-01-27T15:52:00+00:00"}
     },
     {
       "@type": "dcat:CatalogRecord",
-      "@id": "https://example.org/devices/mast/shots/28352#record",
-      "foaf:primaryTopic": {"@id": "https://example.org/devices/mast/shots/28352"},
+      "@id": "https://example.org/facilities/mast/experiments/28352#record",
+      "foaf:primaryTopic": {"@id": "https://example.org/facilities/mast/experiments/28352"},
       "issued": "2026-09-28T13:55:58+00:00",
       "modified": "2026-10-01T15:46:07+00:00"
     }
@@ -159,35 +159,35 @@ entry (`dct:modified`).
 }
 ```
 
-The two are kept apart because they are claims about different things. Shot 28352 happened in
+The two are kept apart because they are claims about different things. Experiment 28352 happened in
 2012 and nothing about it has changed since; FDS listed it in 2026 and has edited its entry.
-Putting FDS's dates on the shot would say the shot was created in 2026. The resource node therefore
-carries no creation or modification date of its own, and a shot's one date is its temporal
+Putting FDS's dates on the experiment would say the experiment was created in 2026. The resource node therefore
+carries no creation or modification date of its own, and an experiment's one date is its temporal
 coverage.
 
 The record has no route of its own: its identifier is the resource's with `#record` appended, so it
 resolves to the document that holds it. A catalogue that lists other resources, such as the
-catalogue of devices, embeds their nodes without their records.
+catalogue of facilities, embeds their nodes without their records.
 
-## Device and shot
+## Facility and experiment
 
-A dataset filed under a device, or under one of the device's shots, names them in `fuel:device`
-and `fuel:shot`:
+A dataset filed under a facility, or under one of the facility's experiments, names them in `fuel:facility`
+and `fuel:experiment`:
 
 ```json
 {
   "@type": "dcat:Dataset",
   "@id": "https://example.org/datasets/13",
   "title": "Equilibrium (Shot 30421)",
-  "fuel:device": "mast",
-  "fuel:shot": "30421"
+  "fuel:facility": "mast",
+  "fuel:experiment": "30421"
 }
 ```
 
-The values are the device's `name` and the shot's ID as plain text, not links to the device and
-shot documents. Other catalogues give the same device and shot their own addresses, but can use
+The values are the facility's `name` and the experiment's ID as plain text, not links to the facility and
+experiment documents. Other catalogues give the same facility and experiment their own addresses, but can use
 the same names, so a search across catalogues can filter on these values. A dataset attached to a
-device but no shot has `fuel:device` only, and a global dataset has neither.
+facility but no experiment has `fuel:facility` only, and a global dataset has neither.
 
 ## Dataset vs Distribution
 
@@ -265,11 +265,11 @@ The dataset and collection listings answer in JSON-LD as well:
 
 ```http
 GET /v1/datasets
-GET /v1/devices/{device}/datasets
-GET /v1/devices/{device}/shots/{shot_id}/datasets
+GET /v1/facilities/{facility}/datasets
+GET /v1/facilities/{facility}/experiments/{experiment_id}/datasets
 GET /v1/collections
-GET /v1/devices/{device}/collections
-GET /v1/devices/{device}/shots/{shot_id}/collections
+GET /v1/facilities/{facility}/collections
+GET /v1/facilities/{facility}/experiments/{experiment_id}/collections
 Accept: application/ld+json
 ```
 
@@ -284,16 +284,16 @@ one document whose `@graph` holds a `dcat:Dataset` node for each dataset on it, 
       "@type": "dcat:Dataset",
       "@id": "https://example.org/datasets/13",
       "title": "Kinetic profiles",
-      "fuel:device": "mast",
-      "fuel:shot": "30421",
+      "fuel:facility": "mast",
+      "fuel:experiment": "30421",
       "prov:wasGeneratedBy": {"@type": "prov:Activity", "prov:type": "simulation", "...": "..."}
     },
     {
       "@type": "dcat:Dataset",
       "@id": "https://example.org/datasets/14",
       "title": "Equilibrium",
-      "fuel:device": "mast",
-      "fuel:shot": "30421",
+      "fuel:facility": "mast",
+      "fuel:experiment": "30421",
       "prov:wasGeneratedBy": {"@type": "prov:Activity", "prov:type": "simulation", "...": "..."}
     }
   ]
@@ -311,37 +311,39 @@ document holds, members and Activity included.
 
     ```bash
     curl -H "Accept: application/ld+json" \
-      "$API/devices/mast/shots/30421/datasets?activity_type=simulation"
+      "$API/facilities/mast/experiments/30421/datasets?activity_type=simulation"
     ```
 
 === "Python (httpx2)"
 
     ```python
     page = httpx2.get(
-        f"{API}/devices/mast/shots/30421/datasets",
+        f"{API}/facilities/mast/experiments/30421/datasets",
         params={"activity_type": "simulation"},
         headers={"Accept": "application/ld+json"},
     ).json()
     nodes = page["@graph"]
     ```
 
-## Shot as `dcat:Catalog`
+## Experiment as `dcat:Catalog`
 
-A **Shot** maps to `dcat:Catalog`. A shot holds no data itself. The data sits in the Datasets and Collections that carry its `shot_id`, and each of those has its own download URL, so a shot never gets one. Calling it a `dcat:Dataset` would promise something to download. In DCAT 3 a `dcat:Catalog` is a kind of `dcat:Dataset`, so nothing is lost: temporal coverage, creator, scientific metadata and access rights are all still valid. It also puts a shot alongside the Device above it and the Collections beside it, all three being catalogs.
+An **Experiment** maps to `dcat:Catalog`. An experiment holds no data itself. The data sits in the Datasets and Collections that carry its `experiment_id`, and each of those has its own download URL, so an experiment never gets one. Calling it a `dcat:Dataset` would promise something to download. In DCAT 3 a `dcat:Catalog` is a kind of `dcat:Dataset`, so nothing is lost: temporal coverage, creator, scientific metadata and access rights are all still valid. It also puts an experiment alongside the Facility above it and the Collections beside it, all three being catalogs.
 
-This document does not list the shot's datasets, because there can be any number of them. Ask the dataset listing for them instead, which is paged. Requesting a shot endpoint with `Accept: application/ld+json` returns a document that includes the experimental temporal coverage, creator, and scientific metadata. Temporal coverage is emitted as a `dct:PeriodOfTime`: a closed period (`startDate`+`endDate`) when an end is known or derivable from `shot_duration`, or an open period (`startDate` only) when just `shot_at` is set, as below:
+Its title names the experiment in its facility's word, from the facility's `experiment_label`: `Shot 30421` on MAST.
+
+This document does not list the experiment's datasets, because there can be any number of them. Ask the dataset listing for them instead, which is paged. Requesting an experiment endpoint with `Accept: application/ld+json` returns a document that includes the experimental temporal coverage, creator, and scientific metadata. Temporal coverage is emitted as a `dct:PeriodOfTime`: a closed period (`startDate`+`endDate`) when an end is known or derivable from `duration`, or an open period (`startDate` only) when just `started_at` is set, as below:
 
 === "curl"
 
     ```bash
-    curl -H "Accept: application/ld+json" "$API/devices/mast/shots/30421"
+    curl -H "Accept: application/ld+json" "$API/facilities/mast/experiments/30421"
     ```
 
 === "Python (requests)"
 
     ```python
     doc = requests.get(
-        f"{API}/devices/mast/shots/30421",
+        f"{API}/facilities/mast/experiments/30421",
         headers={"Accept": "application/ld+json"},
     ).json()
     ```
@@ -350,7 +352,7 @@ This document does not list the shot's datasets, because there can be any number
 
     ```python
     doc = httpx2.get(
-        f"{API}/devices/mast/shots/30421",
+        f"{API}/facilities/mast/experiments/30421",
         headers={"Accept": "application/ld+json"},
     ).json()
     ```
@@ -359,7 +361,7 @@ This document does not list the shot's datasets, because there can be any number
 
     ```javascript
     const doc = await (
-      await fetch(`${API}/devices/mast/shots/30421`, {
+      await fetch(`${API}/facilities/mast/experiments/30421`, {
         headers: { Accept: "application/ld+json" },
       })
     ).json();
@@ -377,7 +379,7 @@ The response:
     "...": "..."
   },
   "@type": "dcat:Catalog",
-  "@id": "http://localhost:8000/devices/mast/shots/30421",
+  "@id": "http://localhost:8000/facilities/mast/experiments/30421",
   "title": "Shot 30421",
   "identifier": "30421",
   "dct:temporal": {
@@ -561,7 +563,7 @@ See [Provenance](provenance.md) for the model behind these terms.
 | `oa` | `http://www.w3.org/ns/oa#` | Web Annotation, used by `dqv:QualityAnnotation` (`oa:motivatedBy`, `oa:hasBody`) |
 | `adms` | `http://www.w3.org/ns/adms#` | `adms:identifier`, a persistent identifier registered elsewhere |
 | `skos` | `http://www.w3.org/2004/02/skos/core#` | `skos:notation`, the value of that identifier |
-| `fuel` | `https://w3id.org/fuel/ns#` | Fusion Energy Lexicon: the role concepts used by `prov:hadRole` and `dcat:hadRole`, and a dataset's `fuel:device` and `fuel:shot` |
+| `fuel` | `https://w3id.org/fuel/ns#` | Fusion Energy Lexicon: the role concepts used by `prov:hadRole` and `dcat:hadRole`, and a dataset's `fuel:facility` and `fuel:experiment` |
 
 ## Ontology mapping summary
 
@@ -572,8 +574,8 @@ See [Provenance](provenance.md) for the model behind these terms.
 | Distribution access service | `dcat:accessURL` | DCAT 3 |
 | Distribution direct download | `dcat:downloadURL` | DCAT 3 |
 | Collection | `dcat:Catalog` and `prov:Collection` | DCAT 3, PROV-O |
-| Shot | `dcat:Catalog` | DCAT 3 |
-| Device | `dcat:Catalog` | DCAT 3 |
+| Experiment | `dcat:Catalog` | DCAT 3 |
+| Facility | `dcat:Catalog` | DCAT 3 |
 | Source (`kind=software`/`person`/`organization`) | `prov:SoftwareAgent` / `prov:Person` / `prov:Organization` | PROV-O |
 | Source (`kind=instrument`) | `prov:Entity` (used with role `instrument`) | PROV-O |
 | Activity | `prov:Activity` | PROV-O |
@@ -584,14 +586,14 @@ See [Provenance](provenance.md) for the model behind these terms.
 | Distribution `ref` | `schema:version` on the `dcat:Distribution`, which then has no `dcat:downloadURL` | schema.org, DCAT 3 |
 | "activity used input / instrument" | `prov:used` + `prov:qualifiedUsage` (`prov:hadRole`) | PROV-O |
 | "activity associated with agent" | `prov:wasAssociatedWith` + `prov:qualifiedAssociation` (`prov:hadRole`) | PROV-O |
-| Dataset `device_name` | `fuel:device`, as plain text | FuEL |
-| Dataset `shot_id` | `fuel:shot`, as plain text | FuEL |
+| Dataset `facility_name` | `fuel:facility`, as plain text | FuEL |
+| Dataset `experiment_id` | `fuel:experiment`, as plain text | FuEL |
 | `persistent_identifier` | `adms:identifier` → `adms:Identifier` | ADMS, DCAT-AP |
 | `issued` (publication date) | `dct:issued` on the resource | Dublin Core, DCAT 3 |
 | producing Activity's `ended_at` | `prov:generatedAtTime` on the resource | PROV-O |
 | `publisher` | `dct:publisher` | Dublin Core |
 | `creator` | `dct:creator` | Dublin Core |
-| `shot_at` / `shot_end` / `shot_duration` | `dct:temporal` → `dct:PeriodOfTime` | Dublin Core / DCAT 3 |
+| `started_at` / `ended_at` / `duration` | `dct:temporal` → `dct:PeriodOfTime` | Dublin Core / DCAT 3 |
 | `temporal_start` / `temporal_end` | `dct:temporal` → `dct:PeriodOfTime` | Dublin Core / DCAT 3 |
 | `quality_flag` | `dqv:hasQualityAnnotation` | W3C DQV |
 | `created_at` (when FDS listed the resource) | `dct:issued` on its `dcat:CatalogRecord` | DCAT 3, Dublin Core |

@@ -9,7 +9,7 @@ pytestmark = pytest.mark.end_to_end
 
 def test_the_ui_refuses_a_write_from_another_site(http_client: httpx.Client, ui_url):
     response = http_client.post(
-        f"{ui_url}/api/v1/devices",
+        f"{ui_url}/api/v1/facilities",
         headers={"Origin": "https://elsewhere.example.org"},
         json={
             "name": f"smoke-{uuid.uuid4().hex[:10]}",
@@ -24,7 +24,7 @@ def test_the_ui_refuses_a_write_from_another_site(http_client: httpx.Client, ui_
 
 def test_the_ui_passes_on_a_write_from_its_own_pages(http_client: httpx.Client, ui_url):
     response = http_client.post(
-        f"{ui_url}/api/v1/devices",
+        f"{ui_url}/api/v1/facilities",
         headers={"Origin": ui_url},
         json={
             "name": f"smoke-{uuid.uuid4().hex[:10]}",

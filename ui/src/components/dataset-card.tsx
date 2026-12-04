@@ -5,6 +5,7 @@ import { Database, FileCode } from 'lucide-react';
 import { Dataset } from '@/lib/types';
 import { PropertyBadges } from '@/components/properties';
 import { ActivityBadge } from '@/components/activity-label';
+import { useExperimentLabel } from '@/lib/use-facility-label';
 
 export const BADGE =
   'text-xs px-2 py-0.5 bg-muted text-foreground rounded-full border border-border';
@@ -21,8 +22,8 @@ export function formatMediaType(mediaType?: string): string {
 
 /**
  * Where a dataset lives in the hierarchy, which is also where it is reachable.
- * Derived from the dataset rather than passed in: a shot-level dataset is under
- * its shot, a device-level one under its device, and a global one has no page.
+ * Derived from the dataset rather than passed in: an experiment-level dataset is under
+ * its experiment, a facility-level one under its facility, and a global one has no page.
  */
 export function datasetHref(dataset: Dataset): string | null {
   if (dataset.id == null) return null;
@@ -33,8 +34,8 @@ export function datasetHref(dataset: Dataset): string | null {
  * The dataset card, everywhere one is listed.
  *
  * Every badge is driven by what the dataset carries, so the same component reads
- * correctly in a shot's collection, a device's reference data and a flat filter
- * result. The one thing a caller decides is `showContext`: which device and shot
+ * correctly in an experiment's collection, a facility's reference data and a flat filter
+ * result. The one thing a caller decides is `showContext`: which facility and experiment
  * a dataset belongs to is worth saying in a listing that spans them, and noise
  * on a page that is already scoped to one.
  */
@@ -46,6 +47,7 @@ export function DatasetCard({
   showContext?: boolean;
 }) {
   const href = datasetHref(dataset);
+  const experimentLabel = useExperimentLabel(dataset.facility_name ?? undefined);
   const subtitle = dataset.title || dataset.url;
   // Public is the default and labelling every card with it says nothing. Shown
   // only when access is restricted, where it is the thing you need to notice.
@@ -78,12 +80,12 @@ export function DatasetCard({
           {formatMediaType(dataset.media_type)}
         </div>
         <ActivityBadge activity={dataset.activity} />
-        {showContext && dataset.device_name && (
-          <span className={BADGE}>{dataset.device_name}</span>
+        {showContext && dataset.facility_name && (
+          <span className={BADGE}>{dataset.facility_name}</span>
         )}
         {showContext && (
           <span className={BADGE}>
-            {dataset.shot_id ? `shot ${dataset.shot_id}` : 'device level'}
+            {dataset.experiment_id ? `${experimentLabel} ${dataset.experiment_id}` : 'facility level'}
           </span>
         )}
         {restricted && <span className={BADGE}>{access}</span>}

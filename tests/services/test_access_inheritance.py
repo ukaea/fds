@@ -8,22 +8,22 @@ from fds.auth.access_control import (
 )
 from fds.auth.security import AuthenticatedUser
 from fds.models.dataset import DatasetCreate
-from fds.models.device import Device, DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import Facility, FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
 @pytest.fixture
-def device_service(session: Session):
-    return DeviceService(session)
+def facility_service(session: Session):
+    return FacilityService(session)
 
 
 @pytest.fixture
-def shot_service(session: Session):
-    return ShotService(session)
+def experiment_service(session: Session):
+    return ExperimentService(session)
 
 
 @pytest.fixture
@@ -31,21 +31,27 @@ def dataset_service(session: Session):
     return DatasetService(session)
 
 
-def test_access_inheritance_dataset_from_shot(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_access_inheritance_dataset_from_experiment(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    # Setup: Device (RESTRICTED default) -> Shot (PUBLIC override) -> Dataset (Inherit)
-    device_service.create(DeviceCreate(name="TOKAMAK"), user=admin_user)
-    shot = shot_service.create(
-        ShotCreate(id="SHOT-1", device_name="TOKAMAK", access_level=AccessLevel.PUBLIC),
+    # Setup: Facility (RESTRICTED default) -> Experiment (PUBLIC override) -> Dataset (Inherit)
+    facility_service.create(FacilityCreate(name="TOKAMAK"), user=admin_user)
+    experiment = experiment_service.create(
+        ExperimentCreate(
+            id="EXPERIMENT-1", facility_name="TOKAMAK", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     dataset = dataset_service.create(
         DatasetCreate(
-            name="data", level=1, url="url", shot_id=shot.id, device_name="TOKAMAK"
+            name="data",
+            level=1,
+            url="url",
+            experiment_id=experiment.id,
+            facility_name="TOKAMAK",
         ),
         user=admin_user,
     )
@@ -55,18 +61,20 @@ def test_access_inheritance_dataset_from_shot(
     assert read_model.effective_access_level == AccessLevel.PUBLIC
 
 
-def test_access_inheritance_dataset_from_device(
-    device_service: DeviceService,
+def test_access_inheritance_dataset_from_facility(
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    # Setup: Device (EMBARGOED override) -> Dataset (Inherit, device context)
-    device_service.create(
-        DeviceCreate(name="SECRET-LAB", access_level=AccessLevel.EMBARGOED),
+    # Setup: Facility (EMBARGOED override) -> Dataset (Inherit, facility context)
+    facility_service.create(
+        FacilityCreate(name="SECRET-LAB", access_level=AccessLevel.EMBARGOED),
         user=admin_user,
     )
     dataset = dataset_service.create(
-        DatasetCreate(name="top-secret", level=1, url="url", device_name="SECRET-LAB"),
+        DatasetCreate(
+            name="top-secret", level=1, url="url", facility_name="SECRET-LAB"
+        ),
         user=admin_user,
     )
 
@@ -87,21 +95,23 @@ def test_access_inheritance_global_default(
 
 
 def test_access_override_at_dataset_level(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     admin_user: AuthenticatedUser,
 ):
-    # Setup: Device (RESTRICTED) -> Shot (RESTRICTED) -> Dataset (EMBARGOED override)
-    device_service.create(DeviceCreate(name="DEV"), user=admin_user)
-    shot = shot_service.create(ShotCreate(id="S1", device_name="DEV"), user=admin_user)
+    # Setup: Facility (RESTRICTED) -> Experiment (RESTRICTED) -> Dataset (EMBARGOED override)
+    facility_service.create(FacilityCreate(name="DEV"), user=admin_user)
+    experiment = experiment_service.create(
+        ExperimentCreate(id="S1", facility_name="DEV"), user=admin_user
+    )
     dataset = dataset_service.create(
         DatasetCreate(
             name="override",
             level=1,
             url="url",
-            shot_id=shot.id,
-            device_name="DEV",
+            experiment_id=experiment.id,
+            facility_name="DEV",
             access_level=AccessLevel.EMBARGOED,
         ),
         user=admin_user,
@@ -112,26 +122,26 @@ def test_access_override_at_dataset_level(
     assert read_model.effective_access_level == AccessLevel.EMBARGOED
 
 
-def test_shot_inherits_from_device(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_experiment_inherits_from_facility(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     admin_user: AuthenticatedUser,
 ):
-    # Setup: Device (PUBLIC) -> Shot (Inherit)
-    device_service.create(
-        DeviceCreate(name="OPEN-DEV", access_level=AccessLevel.PUBLIC),
+    # Setup: Facility (PUBLIC) -> Experiment (Inherit)
+    facility_service.create(
+        FacilityCreate(name="OPEN-DEV", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    shot = shot_service.create(
-        ShotCreate(id="S2", device_name="OPEN-DEV"), user=admin_user
+    experiment = experiment_service.create(
+        ExperimentCreate(id="S2", facility_name="OPEN-DEV"), user=admin_user
     )
 
-    read_model = shot_service.to_read_model(shot)
+    read_model = experiment_service.to_read_model(experiment)
     assert read_model.effective_access_level == AccessLevel.PUBLIC
 
 
 @pytest.mark.parametrize(
-    "shot_policy",
+    "experiment_policy",
     [
         {},
         {"access_level": AccessLevel.PUBLIC},
@@ -149,7 +159,7 @@ def test_shot_inherits_from_device(
 )
 @pytest.mark.usefixtures("two_idp_config")
 def test_resolve_policy_agrees_with_get_effective_policy(
-    session: Session, admin_user: AuthenticatedUser, shot_policy: dict
+    session: Session, admin_user: AuthenticatedUser, experiment_policy: dict
 ) -> None:
     """The tuple form must decide exactly what the instance form decides.
 
@@ -158,28 +168,28 @@ def test_resolve_policy_agrees_with_get_effective_policy(
     how two rules appear, so this pins them together: each field must still fall
     back independently.
     """
-    DeviceService(session).create(
-        DeviceCreate(
+    FacilityService(session).create(
+        FacilityCreate(
             name="EQUIV",
             type="Tokamak",
             access_level=AccessLevel.RESTRICTED,
-            read_roles=["device_scope"],
+            read_roles=["facility_scope"],
             allowed_idps=["https://idp-b.example.com"],
         ),
         admin_user,
     )
-    device = session.exec(select(Device).where(Device.name == "equiv")).one()
-    shot = ShotService(session).create(
-        ShotCreate(id="1", device_name="EQUIV", **shot_policy), admin_user
+    facility = session.exec(select(Facility).where(Facility.name == "equiv")).one()
+    experiment = ExperimentService(session).create(
+        ExperimentCreate(id="1", facility_name="EQUIV", **experiment_policy), admin_user
     )
 
     assert resolve_policy(
-        shot.access_level,
-        shot.read_roles,
-        shot.write_roles,
-        shot.allowed_idps,
-        get_effective_policy(device, session),
-    ) == get_effective_policy(shot, session)
+        experiment.access_level,
+        experiment.read_roles,
+        experiment.write_roles,
+        experiment.allowed_idps,
+        get_effective_policy(facility, session),
+    ) == get_effective_policy(experiment, session)
 
 
 def test_get_effective_policies_resolves_each_record_from_its_own_parents(
@@ -187,13 +197,13 @@ def test_get_effective_policies_resolves_each_record_from_its_own_parents(
 ) -> None:
     """A batch must give each record the policy it would get on its own.
 
-    Both devices have a shot "1", so a shot found by id alone would hand one
-    device's datasets the other's policy. The first dataset takes its
-    access_level from its shot and its read_roles from its device.
+    Both facilities have an experiment "1", so an experiment found by id alone would hand one
+    facility's datasets the other's policy. The first dataset takes its
+    access_level from its experiment and its read_roles from its facility.
     """
-    for name, embargoed_shot in (("A", True), ("B", False)):
-        DeviceService(session).create(
-            DeviceCreate(
+    for name, embargoed_experiment in (("A", True), ("B", False)):
+        FacilityService(session).create(
+            FacilityCreate(
                 name=name,
                 type="Tokamak",
                 access_level=AccessLevel.RESTRICTED,
@@ -201,20 +211,22 @@ def test_get_effective_policies_resolves_each_record_from_its_own_parents(
             ),
             admin_user,
         )
-        ShotService(session).create(
-            ShotCreate(
+        ExperimentService(session).create(
+            ExperimentCreate(
                 id="1",
-                device_name=name,
-                access_level=AccessLevel.EMBARGOED if embargoed_shot else None,
+                facility_name=name,
+                access_level=AccessLevel.EMBARGOED if embargoed_experiment else None,
             ),
             admin_user,
         )
     datasets = [
         DatasetService(session).create(
-            DatasetCreate(name="d", level=1, device_name=device, shot_id=shot),
+            DatasetCreate(
+                name="d", level=1, facility_name=facility, experiment_id=experiment
+            ),
             admin_user,
         )
-        for device, shot in (("A", "1"), ("B", "1"), ("A", None))
+        for facility, experiment in (("A", "1"), ("B", "1"), ("A", None))
     ]
 
     policies = get_effective_policies(datasets, session)

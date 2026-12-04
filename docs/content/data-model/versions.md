@@ -65,12 +65,12 @@ To correct dataset 13's description and add its licence:
     });
     ```
 
-Only the fields you send change, and the response is the updated dataset. Devices, shots, collections, sources and activities are corrected in the same way, each at its own address.
+Only the fields you send change, and the response is the updated dataset. Facilities, experiments, collections, sources and activities are corrected in the same way, each at its own address.
 
-**A dataset stays where it was registered.** FDS refuses to move a dataset to another device or shot, and answers `403`:
+**A dataset stays where it was registered.** FDS refuses to move a dataset to another facility or experiment, and answers `403`:
 
 ```json
-{"detail": "Cannot move a dataset between shots"}
+{"detail": "Cannot move a dataset between experiments"}
 ```
 
 **FDS keeps only the current record.** The audit trail records each change: who made it, when, and which fields it changed:
@@ -108,8 +108,8 @@ The output can also be created with its Activity, in the Activity's `outputs`, s
 **Listings leave out replaced datasets.** Every dataset listing, whatever it is filtered by, leaves out a dataset when you may read a dataset that replaces it. If you may not read any of its replacements, it is still listed, as the newest version you can see, and its `replaced_by` is empty. Add `include_replaced=true` to list the replaced ones as well:
 
 ```http
-GET /v1/devices/mast/shots/30421/datasets?name=equilibrium
-GET /v1/devices/mast/shots/30421/datasets?name=equilibrium&include_replaced=true
+GET /v1/facilities/mast/experiments/30421/datasets?name=equilibrium
+GET /v1/facilities/mast/experiments/30421/datasets?name=equilibrium&include_replaced=true
 ```
 
 The first returns dataset 58, and the second 13 and 58.
@@ -128,7 +128,7 @@ Datasets of the same name that replace nothing and that nothing replaces, such a
 
 FDS checks each link when it is set:
 
-- The replacement is filed in the same device and shot as each dataset it replaces.
+- The replacement is filed in the same facility and experiment as each dataset it replaces.
 - It names the Activity that generated it in `activity_id`. This is also what lets a dataset registered without an Activity be replaced, since two datasets with one name in one place need different Activities.
 - A dataset cannot replace itself, or a dataset that already replaces it, directly or through others.
 
@@ -204,16 +204,16 @@ The Dataset keeps its id and DOI, and is found, cited and linked to its provenan
 
 ## Versions of reference data
 
-Reference geometry and calibration are the one place where FDS keeps several versions of the same thing and chooses between them. Each version is a device-level Dataset that says which shots it covers. When hardware moves, register a new version rather than changing the old one:
+Reference geometry and calibration are the one place where FDS keeps several versions of the same thing and chooses between them. Each version is a facility-level Dataset that says which experiments it covers. When hardware moves, register a new version rather than changing the old one:
 
 ```text
-thomson_positions_v1   provides thomson_positions   covers shots 28000 to 30420
-thomson_positions_v2   provides thomson_positions   covers shots from 30421
+thomson_positions_v1   provides thomson_positions   covers experiments 28000 to 30420
+thomson_positions_v2   provides thomson_positions   covers experiments from 30421
 ```
 
-A Thomson dataset on shot 30421 that needs `thomson_positions` is given version 2, and one on shot 30400 is given version 1. Data from older shots keeps the geometry that was true for it. FDS refuses a version whose shots overlap another version of the same role. See [Reference Datasets](reference-datasets.md).
+A Thomson dataset on experiment 30421 that needs `thomson_positions` is given version 2, and one on experiment 30400 is given version 1. Data from older experiments keeps the geometry that was true for it. FDS refuses a version whose experiments overlap another version of the same role. See [Reference Datasets](reference-datasets.md).
 
-These versions do not replace each other: each is right for its own shots. A corrected version for the same shots does replace the earlier one. Since coverage of one role may not overlap, first edit the earlier version's `applies_to` so it no longer covers those shots, then register the correction with `replaces`.
+These versions do not replace each other: each is right for its own experiments. A corrected version for the same experiments does replace the earlier one. Since coverage of one role may not overlap, first edit the earlier version's `applies_to` so it no longer covers those experiments, then register the correction with `replaces`.
 
 ## Fields that name a version
 

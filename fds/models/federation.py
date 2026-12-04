@@ -16,22 +16,22 @@ class MemberRead(BaseModel):
 class DatasetQuery(BaseModel):
     """A dataset listing to ask each member for.
 
-    ``device_name`` and ``shot_id`` say which listing: every dataset, a device's,
-    or a shot's. The other fields are the listing's filters and paging, with the
-    meanings they have on FDS's own dataset listings. A shot's listing has no
-    ``scope``, ``shot_property`` or ``shot_id_prefix``, so they are left unset
+    ``facility_name`` and ``experiment_id`` say which listing: every dataset, a facility's,
+    or an experiment's. The other fields are the listing's filters and paging, with the
+    meanings they have on FDS's own dataset listings. An experiment's listing has no
+    ``scope``, ``experiment_property`` or ``experiment_id_prefix``, so they are left unset
     for one.
     """
 
-    device_name: str | None = None
-    shot_id: str | None = None
+    facility_name: str | None = None
+    experiment_id: str | None = None
     scope: str | None = None
     name: str | None = None
     properties: list[str] = []
-    shot_properties: list[str] = []
+    experiment_properties: list[str] = []
     activity_type: ActivityType | None = None
     source: str | None = None
-    shot_id_prefix: str | None = None
+    experiment_id_prefix: str | None = None
     include_replaced: bool = False
     offset: int = 0
     limit: int

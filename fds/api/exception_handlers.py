@@ -9,11 +9,11 @@ from fds.api.protected_resource import bearer_challenge, sent_a_token
 from fds.core.logging import mark_logged
 from fds.services.exceptions import (
     ConflictError,
-    DeviceNotFoundError,
+    ExperimentContextError,
+    FacilityNotFoundError,
     FDSValidationError,
     ForbiddenError,
     ResourceNotFoundError,
-    ShotContextError,
     UnauthorizedError,
 )
 
@@ -38,7 +38,7 @@ def _current_trace_id() -> str | None:
 
 
 def add_exception_handlers(app):
-    @app.exception_handler(DeviceNotFoundError)
+    @app.exception_handler(FacilityNotFoundError)
     @app.exception_handler(ResourceNotFoundError)
     async def resource_not_found_handler(request: Request, exc: Exception):
         logger.debug("request.not_found", **_context(request, exc))
@@ -47,8 +47,8 @@ def add_exception_handlers(app):
             content={"detail": str(exc)},
         )
 
-    @app.exception_handler(ShotContextError)
-    async def shot_context_handler(request: Request, exc: ShotContextError):
+    @app.exception_handler(ExperimentContextError)
+    async def experiment_context_handler(request: Request, exc: ExperimentContextError):
         logger.debug("request.not_found", **_context(request, exc))
         return JSONResponse(
             status_code=404,

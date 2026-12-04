@@ -3,9 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from fds.api.deps import DEFAULT_PAGE_SIZE, FederationServiceDep, Limit, Offset
-from fds.api.listings import DatasetShotSpanFilters, RecordFilters
+from fds.api.listings import DatasetExperimentSpanFilters, RecordFilters
 from fds.models.federation import DatasetQuery, FederatedSearch, MemberRead
-from fds.models.scope import CatalogueScope, DeviceScope
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.services.jsonld import generate_context
 
 router = APIRouter()
@@ -30,7 +30,7 @@ def search_datasets(
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     filters: Annotated[RecordFilters, Query()],
-    span: Annotated[DatasetShotSpanFilters, Query()],
+    span: Annotated[DatasetExperimentSpanFilters, Query()],
 ) -> FederatedSearch:
     """
     Ask every member catalogue for its datasets, as `GET /v1/datasets` lists
@@ -60,29 +60,29 @@ def search_datasets(
 
 
 @router.get(
-    "/devices/{device_name}/datasets",
+    "/facilities/{facility_name}/datasets",
     response_model=FederatedSearch,
     response_model_exclude_none=True,
 )
-def search_device_datasets(
+def search_facility_datasets(
     *,
     federation_service: FederationServiceDep,
-    device_name: str,
-    scope: DeviceScope = DeviceScope.ALL,
+    facility_name: str,
+    scope: FacilityScope = FacilityScope.ALL,
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     filters: Annotated[RecordFilters, Query()],
-    span: Annotated[DatasetShotSpanFilters, Query()],
+    span: Annotated[DatasetExperimentSpanFilters, Query()],
 ) -> FederatedSearch:
     """
-    Ask every member catalogue for its datasets on a device, as
-    `GET /v1/devices/{device_name}/datasets` lists this catalogue's.
+    Ask every member catalogue for its datasets on a facility, as
+    `GET /v1/facilities/{facility_name}/datasets` lists this catalogue's.
 
-    A member that has no device of that name answers with no datasets. The
+    A member that has no facility of that name answers with no datasets. The
     members are asked, and their answers reported, as for `/v1/federation/datasets`.
     """
     query = DatasetQuery(
-        device_name=device_name,
+        facility_name=facility_name,
         scope=scope.value,
         offset=offset,
         limit=limit,
@@ -95,30 +95,30 @@ def search_device_datasets(
 
 
 @router.get(
-    "/devices/{device_name}/shots/{shot_id}/datasets",
+    "/facilities/{facility_name}/experiments/{experiment_id}/datasets",
     response_model=FederatedSearch,
     response_model_exclude_none=True,
 )
-def search_shot_datasets(
+def search_experiment_datasets(
     *,
     federation_service: FederationServiceDep,
-    device_name: str,
-    shot_id: str,
+    facility_name: str,
+    experiment_id: str,
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     filters: Annotated[RecordFilters, Query()],
 ) -> FederatedSearch:
     """
-    Ask every member catalogue for its datasets on a shot, as
-    `GET /v1/devices/{device_name}/shots/{shot_id}/datasets` lists this
+    Ask every member catalogue for its datasets on an experiment, as
+    `GET /v1/facilities/{facility_name}/experiments/{experiment_id}/datasets` lists this
     catalogue's.
 
-    A member that has no such shot answers with no datasets. The members are
+    A member that has no such experiment answers with no datasets. The members are
     asked, and their answers reported, as for `/v1/federation/datasets`.
     """
     query = DatasetQuery(
-        device_name=device_name,
-        shot_id=shot_id,
+        facility_name=facility_name,
+        experiment_id=experiment_id,
         offset=offset,
         limit=limit,
         **filters.model_dump(),

@@ -1,6 +1,6 @@
 # MCP Server
 
-FDS answers the [Model Context Protocol](https://modelcontextprotocol.io) (MCP) at `/mcp`, so an LLM client can search the catalogue for you. Ask "which MAST shots reached a plasma current above 900 kA?" and the client looks up which properties the shots record and in which units, searches on them, and lists the shots it found with a link to each.
+FDS answers the [Model Context Protocol](https://modelcontextprotocol.io) (MCP) at `/mcp`, so an LLM client can search the catalogue for you. Ask "which MAST experiments reached a plasma current above 900 kA?" and the client looks up which properties the experiments record and in which units, searches on them, and lists the experiments it found with a link to each.
 
 The server only reads. Its tools call FDS's own API, inside FDS, with the token that came with the client's request. The client sees what the token's holder would see through the API, and only public records when no token comes with the request. Each read a tool makes is logged as an API request under the caller's identity (see [Logging & Auditing](logging.md)).
 
@@ -24,20 +24,20 @@ A client that cannot log in can instead send a token you already hold, in an `Au
 
 | Tool | What it returns |
 | --- | --- |
-| `list_devices` | The devices the catalogue holds records for. |
-| `describe_shot_properties` | The properties a device's shots record, with their units and values. |
+| `list_facilities` | The facilities the catalogue holds records for. |
+| `describe_experiment_properties` | The properties a facility's experiments record, with their units and values. |
 | `find_property_values` | The values one property takes, most common first, for a property with too many values to list. |
-| `search_shots` | Shots matching filters and bounds on their properties. |
-| `get_shot` | One shot with its properties, datasets and collections. |
-| `search_datasets` | Datasets by name, by their own properties, by their shot's properties, or by the Activity that produced them. |
+| `search_experiments` | Experiments matching filters and bounds on their properties. |
+| `get_experiment` | One experiment with its properties, datasets and collections. |
+| `search_datasets` | Datasets by name, by their own properties, by their experiment's properties, or by the Activity that produced them. |
 | `get_dataset` | One dataset with its distributions, the Activity that produced it and the datasets it was derived from. |
-| `search_collections` | Collections by device, shot, name or property. |
+| `search_collections` | Collections by facility, experiment, name or property. |
 | `get_collection` | One collection with its datasets and the collections inside it. |
 | `open_dataset_code` | Python that opens a dataset with xarray (see [Opening data](#opening-data)). |
 
 A listing returns at most 50 records a call, and gives `next_offset` when there are more.
 
-When a question does not say which device, `describe_shot_properties` and `search_shots` ask you to choose one, if the catalogue holds more than one device and the client can show you a question. A client that cannot gets an error that names the devices, and asks you itself.
+When a question does not say which facility, `describe_experiment_properties` and `search_experiments` ask you to choose one, if the catalogue holds more than one facility and the client can show you a question. A client that cannot gets an error that names the facilities, and asks you itself.
 
 ## Resources
 
@@ -45,8 +45,8 @@ A resource is a record the client can add to a conversation, in clients that off
 
 | Address | What it holds |
 | --- | --- |
-| `fds://devices` | The devices. |
-| `fds://shots/{device}/{shot}` | One shot, as `get_shot` returns it. |
+| `fds://facilities` | The facilities. |
+| `fds://experiments/{facility}/{experiment}` | One experiment, as `get_experiment` returns it. |
 | `fds://datasets/{id}` | One dataset, as `get_dataset` returns it. |
 | `fds://collections/{id}` | One collection, as `get_collection` returns it. |
 
@@ -56,10 +56,10 @@ A prompt is a ready-made request, in clients that offer prompts.
 
 | Prompt | What it asks for |
 | --- | --- |
-| `find_shots <device> <question>` | The device's shots that answer the question, in a table with the filters used. |
+| `find_experiments <facility> <question>` | The facility's experiments that answer the question, in a table with the filters used. |
 | `explain_dataset <id>` | What a dataset holds, what produced it and how to open it. The dataset's record comes with the request. |
 
-Device names and shot IDs are suggested as you type them.
+Facility names and experiment IDs are suggested as you type them.
 
 ## Opening data
 

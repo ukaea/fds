@@ -9,7 +9,7 @@ The Fusion Data Service (FDS) is a platform designed to provide scalable, FAIR-c
 
 ## Features
 
-- **Flexible Data Hierarchy**: Organises data into `Device` -> `Shot` -> `Dataset` structures where appropriate.
+- **Flexible Data Hierarchy**: Organises data into `Facility` -> `Experiment` -> `Dataset` structures where appropriate.
 - **Provenance Tracking**: Tracks provenance (Sources, Datasets) to ensure accountability and reproducibility.
 - **Hybrid Storage Support**: Native support for S3, Google Cloud Storage (GCS), and Azure Blob Storage.
 - **Security & Authorization**:
@@ -162,7 +162,7 @@ uv run --all-extras pytest
 ```
 
 Not the stack's own `fds` database: the tests create records that the example catalogue already
-holds, such as the device `mast`, and many of them fail.
+holds, such as the facility `mast`, and many of them fail.
 
 Each test runs in a transaction that is rolled back, and the schema is built once per run by the
 committed migrations, so a run also proves the migrations produce the schema the models expect.

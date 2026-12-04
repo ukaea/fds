@@ -12,7 +12,7 @@ PAYLOAD = {"name": "smoke-unauthorised", "description": "x", "type": "tokamak"}
 
 
 def test_write_is_rejected_without_a_token(http_client: httpx.Client):
-    response = http_client.post(f"{FDS_URL}/devices/", json=PAYLOAD)
+    response = http_client.post(f"{FDS_URL}/facilities/", json=PAYLOAD)
     assert response.status_code in (401, 403)
 
 
@@ -23,7 +23,7 @@ def test_write_is_rejected_without_the_role(http_client: httpx.Client, signing_k
 
     token = sign(signing_key, roles=[])
     response = http_client.post(
-        f"{FDS_URL}/devices/",
+        f"{FDS_URL}/facilities/",
         headers={"Authorization": f"Bearer {token}"},
         json=PAYLOAD,
     )
@@ -36,7 +36,7 @@ def test_token_from_an_untrusted_issuer_is_rejected(http_client: httpx.Client):
     token = sign(impostor, roles=["fds-admin"], issuer="urn:fds:not-trusted")
 
     response = http_client.post(
-        f"{FDS_URL}/devices/",
+        f"{FDS_URL}/facilities/",
         headers={"Authorization": f"Bearer {token}"},
         json=PAYLOAD,
     )
@@ -44,14 +44,14 @@ def test_token_from_an_untrusted_issuer_is_rejected(http_client: httpx.Client):
 
 
 def test_restricted_metadata_is_hidden_from_anonymous_callers(
-    http_client: httpx.Client, admin_headers: dict[str, str], device
+    http_client: httpx.Client, admin_headers: dict[str, str], facility
 ):
-    created = device(access_level="restricted")
+    created = facility(access_level="restricted")
 
-    anonymous = http_client.get(f"{FDS_URL}/devices/{created['name']}")
+    anonymous = http_client.get(f"{FDS_URL}/facilities/{created['name']}")
     assert anonymous.status_code in (401, 403, 404)
 
     authenticated = http_client.get(
-        f"{FDS_URL}/devices/{created['name']}", headers=admin_headers
+        f"{FDS_URL}/facilities/{created['name']}", headers=admin_headers
     )
     assert authenticated.status_code == 200

@@ -9,7 +9,7 @@ The **Fusion Data Service (FDS)** is a metadata catalog and access broker for fu
 
 | Capability | Description |
 | --- | --- |
-| **Metadata catalog** | Organises data into `Device → Shot → Dataset / Collection` hierarchies |
+| **Metadata catalog** | Organises data into `Facility → Experiment → Dataset / Collection` hierarchies |
 | **Provenance tracking** | Records who produced what, when, and from which inputs (PROV-O) |
 | **Access control** | Public / Embargoed / Restricted with hierarchical inheritance |
 | **Credential vending** | Issues short-lived STS tokens so clients never hold long-lived cloud keys (for data on cloud storage) |
@@ -33,10 +33,10 @@ does, and you sign your own:
 export TOKEN=$(uv run scripts/mint-token.py mint)
 ```
 
-Then register the example catalogue these pages refer to. It registers two real MAST shots where
-they already live at STFC, and metadata-only fixtures for a synthetic MAST-U shot, reference
-geometry and calibration, an annotated shot, and two simulation runs: one modelling a MAST shot,
-and a predictive MAST-U scenario that models no shot:
+Then register the example catalogue these pages refer to. It registers two real MAST experiments where
+they already live at STFC, and metadata-only fixtures for a synthetic MAST-U experiment, reference
+geometry and calibration, an annotated experiment, and two simulation runs: one modelling a MAST experiment,
+and a predictive MAST-U scenario that models no experiment:
 
 ```bash
 FDS_TOKEN=$TOKEN uv run scripts/seed-example-catalogue.py

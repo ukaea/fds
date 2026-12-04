@@ -33,28 +33,30 @@ from fds.mcp.sign_in import NoteWhenNotSignedIn
 
 INSTRUCTIONS = """\
 These tools read a Fusion Data Service (FDS) catalogue: records of fusion
-experiments and simulations. A device (such as the MAST tokamak) has shots; a
-shot has properties (scientific metadata such as confinement_mode or
+experiments and simulations. A facility (such as the MAST tokamak) has experiments; an
+experiment has properties (scientific metadata such as confinement_mode or
 plasma_current_max) and datasets; datasets are grouped into collections and
 record the Activity (measurement, analysis, simulation, calibration) that
-produced them.
+produced them. Each facility gives its own word for an experiment in
+`experiment_label` (MAST's is shot): use that word when telling the user about
+that facility's experiments.
 
-To answer a question about shots:
-1. If the question does not say which device, leave `device` out of
-   describe_shot_properties and search_shots: the user is asked to choose.
-   Their results then carry `device_chosen_by_user`. Answer for that device
+To answer a question about experiments:
+1. If the question does not say which facility, leave `facility` out of
+   describe_experiment_properties and search_experiments: the user is asked to choose.
+   Their results then carry `facility_chosen_by_user`. Answer for that facility
    only. If it holds nothing that answers the question, say so, and ask
-   before searching another device.
-2. describe_shot_properties, to learn which properties exist, their values and
+   before searching another facility.
+2. describe_experiment_properties, to learn which properties exist, their values and
    their units. Only filter on properties and values it reports, and give
    bounds in the unit it gives (plasma current in A: 700 kA is 700000).
-3. search_shots with those filters. Then search_datasets or get_shot for what
-   was recorded on the shots found.
+3. search_experiments with those filters. Then search_datasets or get_experiment for what
+   was recorded on the experiments found.
 
 Every record carries a `link` to its page in the catalogue: give it to the user
 when you name a record. Listings return one page; `next_offset` means there are
 more, and passing it as `offset` fetches the next page. Answer from what the
-tools return, not from what you know about the device. When a search finds
+tools return, not from what you know about the facility. When a search finds
 nothing, say so rather than guessing.
 
 A result carrying `not_signed_in` holds public records only, because the user is
@@ -107,7 +109,7 @@ Bounds = Annotated[
     list[str] | None,
     Field(
         description="`name:number`, a bound on a numeric property in the unit "
-        "describe_shot_properties gives, such as `plasma_current_max:700000`."
+        "describe_experiment_properties gives, such as `plasma_current_max:700000`."
     ),
 ]
 Offset = Annotated[
@@ -129,63 +131,66 @@ mcp = FastMCP(
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def list_devices(catalogue: CatalogueDep) -> dict[str, Any]:
-    """The devices this catalogue holds records for, such as tokamaks. Every shot
+async def list_facilities(catalogue: CatalogueDep) -> dict[str, Any]:
+    """The facilities this catalogue holds records for, such as tokamaks. Every experiment
     search names one of them."""
-    devices = await catalogue.get("/devices/")
+    facilities = await catalogue.get("/facilities/")
     return {
-        "devices": [
+        "facilities": [
             without_empty(
                 {
-                    "name": device["name"],
-                    "title": device.get("title"),
-                    "description": device.get("description"),
-                    "link": await catalogue.landing_page(f"/devices/{device['name']}"),
+                    "name": facility["name"],
+                    "title": facility.get("title"),
+                    "description": facility.get("description"),
+                    "experiment_label": facility.get("experiment_label"),
+                    "link": await catalogue.landing_page(
+                        f"/facilities/{facility['name']}"
+                    ),
                 }
             )
-            for device in devices
+            for facility in facilities
         ]
     }
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def describe_shot_properties(
+async def describe_experiment_properties(
     catalogue: CatalogueDep,
     ctx: ContextDep = None,
-    device: str | None = None,
+    facility: str | None = None,
     property: PropertyFilters = None,
     property_min: Bounds = None,
     property_max: Bounds = None,
     id_prefix: str | None = None,
 ) -> dict[str, Any] | InputRequiredResult:
-    """What a device's shots record, for building a search_shots filter. Call it
+    """What a facility's experiments record, for building a search_experiments filter. Call it
     before searching.
 
-    Returns `total`, the number of shots in scope, and one entry per property:
-    its `name`, how many shots carry it (`records`), its `kind`, `unit` and
+    Returns `total`, the number of experiments in scope, and one entry per property:
+    its `name`, how many experiments carry it (`records`), its `kind`, `unit` and
     `description`, how many `distinct` values it has, `min` and `max` for numbers,
     and the `values` themselves when there are few enough to list. A property that
-    every shot in scope has with the same value is left out.
+    every experiment in scope has with the same value is left out.
 
-    The counts and values answer questions such as "did any shot…" or "how
-    many shots…" on their own: when `values` lists every value a property
-    takes, there is no need to search the shots to check. `total` minus
-    `records` is the number of shots that do not record the property.
+    The counts and values answer questions such as "did any experiment…" or "how
+    many experiments…" on their own: when `values` lists every value a property
+    takes, there is no need to search the experiments to check. `total` minus
+    `records` is the number of experiments that do not record the property.
 
     Pass the filters you plan to search with to see what remains once they apply.
 
     Args:
-        device: The device's name, such as `mast`. Leave it out when the
+        facility: The facility's name, such as `mast`. Leave it out when the
             question does not say: the user is asked to choose, and the result
-            carries `device_chosen_by_user`. Answer for that device only.
-        id_prefix: Only shots whose ID starts with this.
+            carries `facility_chosen_by_user`. Answer for that facility only.
+        id_prefix: Only experiments whose ID starts with this.
     """
-    chosen = await device_to_search(catalogue, ctx, device)
+    chosen = await facility_to_search(catalogue, ctx, facility)
     if isinstance(chosen, InputRequiredResult):
         return chosen
-    device, chosen_by_user = chosen
+    facility, chosen_by_user = chosen
     summary = await catalogue.get(
-        f"/devices/{device}/shots/properties",
+        f"/facilities/{facility}/experiments/properties",
         {
             "property": property,
             "property_min": property_min,
@@ -193,37 +198,37 @@ async def describe_shot_properties(
             "id_prefix": id_prefix,
         },
     )
-    return {**device_searched(device, chosen_by_user), **summary}
+    return {**facility_searched(facility, chosen_by_user), **summary}
 
 
 @mcp.tool(annotations=READ_ONLY)
 async def find_property_values(
     catalogue: CatalogueDep,
-    device: str,
+    facility: str,
     name: str,
     contains: str | None = None,
     limit: Limit = 20,
 ) -> dict[str, Any]:
-    """The values one shot property takes on a device, most common first, with
-    the number of shots that have each. For a property with too many values for
-    describe_shot_properties to list.
+    """The values one experiment property takes on a facility, most common first, with
+    the number of experiments that have each. For a property with too many values for
+    describe_experiment_properties to list.
 
     Args:
-        device: The device's name, such as `mast`.
+        facility: The facility's name, such as `mast`.
         name: The property's name, or its path for a property inside a group.
         contains: Only values containing this text, ignoring case.
     """
     return await catalogue.get(
-        f"/devices/{device}/shots/properties/{name}/values",
+        f"/facilities/{facility}/experiments/properties/{name}/values",
         {"q": contains, "limit": limit},
     )
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def search_shots(
+async def search_experiments(
     catalogue: CatalogueDep,
     ctx: ContextDep = None,
-    device: str | None = None,
+    facility: str | None = None,
     property: PropertyFilters = None,
     property_min: Bounds = None,
     property_max: Bounds = None,
@@ -231,22 +236,22 @@ async def search_shots(
     offset: Offset = 0,
     limit: Limit = 20,
 ) -> dict[str, Any] | InputRequiredResult:
-    """Find a device's shots by their properties, using the names, values and
-    units describe_shot_properties reports. Returns each shot's ID, time and
+    """Find a facility's experiments by their properties, using the names, values and
+    units describe_experiment_properties reports. Returns each experiment's ID, time and
     properties, without the properties' descriptions.
 
     Args:
-        device: The device's name, such as `mast`. Leave it out when the
+        facility: The facility's name, such as `mast`. Leave it out when the
             question does not say: the user is asked to choose, and the result
-            carries `device_chosen_by_user`. Answer for that device only.
-        id_prefix: Only shots whose ID starts with this: `304` finds 30400-30499.
+            carries `facility_chosen_by_user`. Answer for that facility only.
+        id_prefix: Only experiments whose ID starts with this: `304` finds 30400-30499.
     """
-    chosen = await device_to_search(catalogue, ctx, device)
+    chosen = await facility_to_search(catalogue, ctx, facility)
     if isinstance(chosen, InputRequiredResult):
         return chosen
-    device, chosen_by_user = chosen
-    shots, paging = await catalogue.page(
-        f"/devices/{device}/shots",
+    facility, chosen_by_user = chosen
+    experiments, paging = await catalogue.page(
+        f"/facilities/{facility}/experiments",
         {
             "property": property,
             "property_min": property_min,
@@ -257,8 +262,11 @@ async def search_shots(
         limit,
     )
     return {
-        **device_searched(device, chosen_by_user),
-        "shots": [await shot_summary(catalogue, shot) for shot in shots],
+        **facility_searched(facility, chosen_by_user),
+        "experiments": [
+            await experiment_summary(catalogue, experiment)
+            for experiment in experiments
+        ],
         **paging,
     }
 
@@ -274,33 +282,33 @@ async def all_of(*requests: Awaitable[Any]) -> list[Any]:
     return results
 
 
-async def device_to_search(
-    catalogue: Catalogue, ctx: Context | None, device: str | None
+async def facility_to_search(
+    catalogue: Catalogue, ctx: Context | None, facility: str | None
 ) -> tuple[str, bool] | InputRequiredResult:
-    """The device a shot tool works on, and whether the user chose it: the one the
-    model gave, else the catalogue's only device, else the one the user picks when
+    """The facility an experiment tool works on, and whether the user chose it: the one the
+    model gave, else the catalogue's only facility, else the one the user picks when
     asked. The tool runs again with the user's answer, which arrives in
     `ctx.input_responses`."""
-    if device:
-        return device, False
+    if facility:
+        return facility, False
     answers = ctx.input_responses if ctx else None
-    if answers and "device" in answers:
-        return device_chosen(answers["device"]), True
-    devices = await catalogue.get("/devices/")
-    if len(devices) == 1:
-        return devices[0]["name"], False
+    if answers and "facility" in answers:
+        return facility_chosen(answers["facility"]), True
+    facilities = await catalogue.get("/facilities/")
+    if len(facilities) == 1:
+        return facilities[0]["name"], False
     if ctx is None or not can_ask_the_user(ctx):
-        names = ", ".join(d["name"] for d in devices)
-        raise ToolError(f"Give `device`: this catalogue holds {names}.")
-    return ask_for_device(devices)
+        names = ", ".join(d["name"] for d in facilities)
+        raise ToolError(f"Give `facility`: this catalogue holds {names}.")
+    return ask_for_facility(facilities)
 
 
-def device_searched(device: str, chosen_by_user: bool) -> dict[str, Any]:
-    """Which device a result covers, and whether the user chose it when asked, so
-    the model can tell an answer for that device from an answer for another."""
+def facility_searched(facility: str, chosen_by_user: bool) -> dict[str, Any]:
+    """Which facility a result covers, and whether the user chose it when asked, so
+    the model can tell an answer for that facility from an answer for another."""
     if chosen_by_user:
-        return {"device": device, "device_chosen_by_user": True}
-    return {"device": device}
+        return {"facility": facility, "facility_chosen_by_user": True}
+    return {"facility": facility}
 
 
 def can_ask_the_user(ctx: Context) -> bool:
@@ -315,53 +323,55 @@ def can_ask_the_user(ctx: Context) -> bool:
     )
 
 
-def ask_for_device(devices: list[dict[str, Any]]) -> InputRequiredResult:
-    """A form with one field, labelled Device, whose choices show each device's
+def ask_for_facility(facilities: list[dict[str, Any]]) -> InputRequiredResult:
+    """A form with one field, labelled Facility, whose choices show each facility's
     title, such as MAST Upgrade, and send back its name, such as `mastu`."""
     choices = [
-        {"const": device["name"], "title": device.get("title") or device["name"]}
-        for device in devices
+        {"const": facility["name"], "title": facility.get("title") or facility["name"]}
+        for facility in facilities
     ]
     question = ElicitRequestFormParams(
-        message="Which device do you mean?",
+        message="Which facility do you mean?",
         requested_schema={
             "type": "object",
             "properties": {
-                "device": {"type": "string", "title": "Device", "oneOf": choices}
+                "facility": {"type": "string", "title": "Facility", "oneOf": choices}
             },
-            "required": ["device"],
+            "required": ["facility"],
         },
     )
     return InputRequiredResult(
         result_type="input_required",
         input_requests={
-            "device": ElicitRequest(method="elicitation/create", params=question)
+            "facility": ElicitRequest(method="elicitation/create", params=question)
         },
     )
 
 
-def device_chosen(answer: InputResponse) -> str:
+def facility_chosen(answer: InputResponse) -> str:
     if not isinstance(answer, ElicitResult):
-        raise ToolError("The answer about the device was not a reply to a question.")
+        raise ToolError("The answer about the facility was not a reply to a question.")
     if answer.action != "accept" or not answer.content:
         raise ToolError(
-            "The user did not choose a device, so nothing was searched. Ask them "
-            "which device they mean."
+            "The user did not choose a facility, so nothing was searched. Ask them "
+            "which facility they mean."
         )
-    return str(answer.content["device"])
+    return str(answer.content["facility"])
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def get_shot(catalogue: CatalogueDep, device: str, shot: str) -> dict[str, Any]:
-    """One shot: every property with its description and extent, the datasets
+async def get_experiment(
+    catalogue: CatalogueDep, facility: str, experiment: str
+) -> dict[str, Any]:
+    """One experiment: every property with its description and extent, the datasets
     recorded on it and the collections it belongs to. It lists every dataset on
-    the shot, so there is no need to call search_datasets for the shot as well.
+    the experiment, so there is no need to call search_datasets for the experiment as well.
 
     Args:
-        device: The device's name, such as `mast`.
-        shot: The shot's ID, such as `30421`.
+        facility: The facility's name, such as `mast`.
+        experiment: The experiment's ID, such as `30421`.
     """
-    path = f"/devices/{device}/shots/{shot}"
+    path = f"/facilities/{facility}/experiments/{experiment}"
     (
         record,
         (datasets, dataset_paging),
@@ -372,7 +382,7 @@ async def get_shot(catalogue: CatalogueDep, device: str, shot: str) -> dict[str,
         catalogue.page(f"{path}/collections", {}, 0, 50),
     )
     return {
-        **await shot_summary(catalogue, record, full=True),
+        **await experiment_summary(catalogue, record, full=True),
         "datasets": [await dataset_summary(catalogue, d) for d in datasets],
         "more_datasets": "next_offset" in dataset_paging,
         "collections": [await collection_summary(catalogue, c) for c in collections],
@@ -383,46 +393,48 @@ async def get_shot(catalogue: CatalogueDep, device: str, shot: str) -> dict[str,
 @mcp.tool(annotations=READ_ONLY)
 async def search_datasets(
     catalogue: CatalogueDep,
-    device: str | None = None,
-    shot: str | None = None,
+    facility: str | None = None,
+    experiment: str | None = None,
     name: str | None = None,
     property: PropertyFilters = None,
-    shot_property: PropertyFilters = None,
+    experiment_property: PropertyFilters = None,
     activity_type: ActivityType | None = None,
     source: str | None = None,
     offset: Offset = 0,
     limit: Limit = 20,
 ) -> dict[str, Any]:
     """Find datasets. A dataset is one body of data with its own record, such as
-    one shot's equilibrium reconstruction, and may be stored in several formats.
+    one experiment's equilibrium reconstruction, and may be stored in several formats.
     Returns a summary of each; get_dataset gives the full record.
 
     Args:
-        device: Only this device's datasets.
-        shot: Only this shot's datasets. Needs `device`.
+        facility: Only this facility's datasets.
+        experiment: Only this experiment's datasets. Needs `facility`.
         name: Only datasets with this exact name, such as `equilibrium`.
         property: Filters on the dataset's own properties.
-        shot_property: Filters on the properties of the dataset's shot, in the
+        experiment_property: Filters on the properties of the dataset's experiment, in the
             forms `property` takes. `name=equilibrium` with
-            `shot_property=confinement_mode:H-mode` finds the equilibria of
-            H-mode shots. Not used with `shot`.
+            `experiment_property=confinement_mode:H-mode` finds the equilibria of
+            H-mode experiments. Not used with `experiment`.
         activity_type: The kind of Activity that produced the dataset.
         source: The name of the source (software, facility or person) that
             carried out the Activity, such as `efit` or `jintrac`.
     """
-    if shot and not device:
-        raise ToolError("Give `device` with `shot`: shot IDs are per device.")
+    if experiment and not facility:
+        raise ToolError(
+            "Give `facility` with `experiment`: experiment IDs are per facility."
+        )
     params: dict[str, Any] = {
         "name": name,
         "property": property,
         "activity_type": activity_type,
         "source": source,
     }
-    if shot:
-        path = f"/devices/{device}/shots/{shot}/datasets"
+    if experiment:
+        path = f"/facilities/{facility}/experiments/{experiment}/datasets"
     else:
-        path = f"/devices/{device}/datasets" if device else "/datasets"
-        params["shot_property"] = shot_property
+        path = f"/facilities/{facility}/datasets" if facility else "/datasets"
+        params["experiment_property"] = experiment_property
     datasets, paging = await catalogue.page(path, params, offset, limit)
     return {
         "datasets": [await dataset_summary(catalogue, d) for d in datasets],
@@ -480,28 +492,30 @@ async def get_dataset(catalogue: CatalogueDep, id: int) -> dict[str, Any]:
 @mcp.tool(annotations=READ_ONLY)
 async def search_collections(
     catalogue: CatalogueDep,
-    device: str | None = None,
-    shot: str | None = None,
+    facility: str | None = None,
+    experiment: str | None = None,
     name: str | None = None,
     property: PropertyFilters = None,
     offset: Offset = 0,
     limit: Limit = 20,
 ) -> dict[str, Any]:
-    """Find collections: named groups of datasets, such as one shot's processed
+    """Find collections: named groups of datasets, such as one experiment's processed
     data or the outputs of a simulation study. Returns a summary of each with
     its number of datasets; get_collection lists them.
 
     Args:
-        device: Only this device's collections.
-        shot: Only this shot's collections. Needs `device`.
+        facility: Only this facility's collections.
+        experiment: Only this experiment's collections. Needs `facility`.
         name: Only collections with this exact name.
     """
-    if shot and not device:
-        raise ToolError("Give `device` with `shot`: shot IDs are per device.")
-    if shot:
-        path = f"/devices/{device}/shots/{shot}/collections"
+    if experiment and not facility:
+        raise ToolError(
+            "Give `facility` with `experiment`: experiment IDs are per facility."
+        )
+    if experiment:
+        path = f"/facilities/{facility}/experiments/{experiment}/collections"
     else:
-        path = f"/devices/{device}/collections" if device else "/collections"
+        path = f"/facilities/{facility}/collections" if facility else "/collections"
     collections, paging = await catalogue.page(
         path, {"name": name, "property": property}, offset, limit
     )
@@ -605,21 +619,23 @@ def opener_for(distribution: dict[str, Any]) -> tuple[list[str], list[str]]:
     )
 
 
-async def shot_summary(
-    catalogue: Catalogue, shot: dict[str, Any], full: bool = False
+async def experiment_summary(
+    catalogue: Catalogue, experiment: dict[str, Any], full: bool = False
 ) -> dict[str, Any]:
-    """A shot as the tools return it. Listings leave out the properties'
+    """An experiment as the tools return it. Listings leave out the properties'
     descriptions; `full` keeps them."""
-    device, shot_id = shot["device_name"], shot["id"]
-    properties = shot.get("scientific_metadata", [])
+    facility, experiment_id = experiment["facility_name"], experiment["id"]
+    properties = experiment.get("scientific_metadata", [])
     return without_empty(
         {
-            "device": device,
-            "shot": shot_id,
-            "shot_at": shot.get("shot_at"),
-            "access_level": shot.get("effective_access_level"),
+            "facility": facility,
+            "experiment": experiment_id,
+            "started_at": experiment.get("started_at"),
+            "access_level": experiment.get("effective_access_level"),
             "properties": properties if full else without_descriptions(properties),
-            "link": await catalogue.landing_page(f"/devices/{device}/shots/{shot_id}"),
+            "link": await catalogue.landing_page(
+                f"/facilities/{facility}/experiments/{experiment_id}"
+            ),
         }
     )
 
@@ -632,8 +648,8 @@ async def dataset_summary(
             "id": dataset["id"],
             "name": dataset["name"],
             "title": dataset.get("title"),
-            "device": dataset.get("device_name"),
-            "shot": dataset.get("shot_id"),
+            "facility": dataset.get("facility_name"),
+            "experiment": dataset.get("experiment_id"),
             "access_level": dataset.get("effective_access_level"),
             "activity": dataset.get("activity"),
             "formats": [
@@ -653,8 +669,8 @@ async def collection_summary(
             "id": collection["id"],
             "name": collection["name"],
             "title": collection.get("title"),
-            "device": collection.get("device_name"),
-            "shot": collection.get("shot_id"),
+            "facility": collection.get("facility_name"),
+            "experiment": collection.get("experiment_id"),
             "access_level": collection.get("effective_access_level"),
             "activity": collection.get("activity"),
             "dataset_count": len(collection.get("datasets", [])),
@@ -676,18 +692,18 @@ def without_descriptions(properties: list[dict[str, Any]]) -> list[dict[str, Any
     ]
 
 
-@mcp.resource("fds://devices", mime_type="application/json")
-async def devices_resource(catalogue: CatalogueDep) -> dict[str, Any]:
-    """The devices this catalogue holds records for."""
-    return await list_devices(catalogue)
+@mcp.resource("fds://facilities", mime_type="application/json")
+async def facilities_resource(catalogue: CatalogueDep) -> dict[str, Any]:
+    """The facilities this catalogue holds records for."""
+    return await list_facilities(catalogue)
 
 
-@mcp.resource("fds://shots/{device}/{shot}", mime_type="application/json")
-async def shot_resource(
-    catalogue: CatalogueDep, device: str, shot: str
+@mcp.resource("fds://experiments/{facility}/{experiment}", mime_type="application/json")
+async def experiment_resource(
+    catalogue: CatalogueDep, facility: str, experiment: str
 ) -> dict[str, Any]:
-    """One shot's record: its properties, datasets and collections."""
-    return await get_shot(catalogue, device, shot)
+    """One experiment's record: its properties, datasets and collections."""
+    return await get_experiment(catalogue, facility, experiment)
 
 
 @mcp.resource("fds://datasets/{id}", mime_type="application/json")
@@ -704,28 +720,28 @@ async def collection_resource(catalogue: CatalogueDep, id: int) -> dict[str, Any
 
 
 @mcp.prompt
-def find_shots(device: str) -> str:
-    """Find the shots that answer a question, and list them in a table. Type the
-    question after the device: some clients pass one word per argument, so the
+def find_experiments(facility: str) -> str:
+    """Find the experiments that answer a question, and list them in a table. Type the
+    question after the facility: some clients pass one word per argument, so the
     question cannot be an argument of its own.
 
     Args:
-        device: The device's name, such as `mast`.
+        facility: The facility's name, such as `mast`.
     """
-    return f"""Find the {device} shots that answer my question. My question is
+    return f"""Find the {facility} experiments that answer my question. My question is
 whatever I typed after this command. If I typed nothing after it, ask me what
 I am looking for before you search.
 
 Work like this:
-1. Call describe_shot_properties for {device} to see which properties exist,
+1. Call describe_experiment_properties for {facility} to see which properties exist,
    their values and their units.
 2. Turn the question into filters on those properties, converting any values
    into the units the summary gives.
-3. Call search_shots with those filters, and fetch every page.
+3. Call search_experiments with those filters, and fetch every page.
 
-Answer with a table of the shots found: each shot's ID as a link to its record,
+Answer with a table of the experiments found: each experiment's ID as a link to its record,
 its time, and the properties the question asks about. Below the table, give the
-filters you used. If no shot matches, say so, and give the filters you tried."""
+filters you used. If no experiment matches, say so, and give the filters you tried."""
 
 
 @mcp.prompt
@@ -773,20 +789,23 @@ async def suggestions(
     argument: CompletionArgument,
     already_given: dict[str, str],
 ) -> list[str] | None:
-    """Device names for any argument called `device`, in a shot's address or in
-    a prompt. For a shot's address, then the IDs of that device's shots that
-    start with what has been typed for `{shot}`."""
-    if argument.name == "device":
-        devices = await catalogue.get("/devices/")
-        return [d["name"] for d in devices if d["name"].startswith(argument.value)]
-    is_shot_address = (
+    """Facility names for any argument called `facility`, in an experiment's address or in
+    a prompt. For an experiment's address, then the IDs of that facility's experiments that
+    start with what has been typed for `{experiment}`."""
+    if argument.name == "facility":
+        facilities = await catalogue.get("/facilities/")
+        return [d["name"] for d in facilities if d["name"].startswith(argument.value)]
+    is_experiment_address = (
         isinstance(ref, ResourceTemplateReference)
-        and ref.uri == "fds://shots/{device}/{shot}"
+        and ref.uri == "fds://experiments/{facility}/{experiment}"
     )
-    device = already_given.get("device")
-    if is_shot_address and argument.name == "shot" and device:
-        shots, _ = await catalogue.page(
-            f"/devices/{device}/shots", {"id_prefix": argument.value or None}, 0, 50
+    facility = already_given.get("facility")
+    if is_experiment_address and argument.name == "experiment" and facility:
+        experiments, _ = await catalogue.page(
+            f"/facilities/{facility}/experiments",
+            {"id_prefix": argument.value or None},
+            0,
+            50,
         )
-        return [shot["id"] for shot in shots]
+        return [experiment["id"] for experiment in experiments]
     return None

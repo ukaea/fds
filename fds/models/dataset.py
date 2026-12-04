@@ -31,7 +31,7 @@ from .storage_options import StorageOptions, StorageOptionsType
 if TYPE_CHECKING:
     from .activity import Activity, ActivitySummary
     from .distribution import Distribution, DistributionRead
-    from .shot import Shot
+    from .experiment import Experiment
 
 
 class DatasetBase(
@@ -50,7 +50,7 @@ class DatasetBase(
 
     Fields:
         name: Short, URL-safe name, such as ``equilibrium``. Several datasets
-            on one shot can share a name when different Activities produced
+            on one experiment can share a name when different Activities produced
             them. A dataset is identified by its id, so its name can be
             corrected by an update.
         level: Numeric processing level.  Optional: there is no controlled
@@ -58,19 +58,19 @@ class DatasetBase(
             where the producer has a meaning for it.
         quality_flag: Free-form quality annotation (e.g. ``"good"``,
             ``"suspect"``).
-        device_name: Name of the device that produced this dataset.
+        facility_name: Name of the facility that produced this dataset.
         access_level: Default access policy.  ``None`` means inherit from the
-            enclosing Shot or device policy.
+            enclosing Experiment or facility policy.
         license: SPDX identifier or URL for the data licence.
         version: Dataset version string.
         keywords: Comma-separated discovery keywords.
         read_roles: Roles that may read this dataset if it is restricted,
             and get credentials for its data.  ``None`` inherits from the
-            enclosing Shot/device policy.
+            enclosing Experiment/facility policy.
         write_roles: Roles that may change or delete this dataset.  ``None``
-            inherits from the enclosing Shot/device policy.
+            inherits from the enclosing Experiment/facility policy.
         allowed_idps: Trusted identity-provider issuer allowlist.  ``None``
-            inherits from the enclosing Shot/device policy.
+            inherits from the enclosing Experiment/facility policy.
     """
 
     name: str = Field(index=True)
@@ -78,7 +78,7 @@ class DatasetBase(
     quality_flag: str | None = Field(default=None, index=True)
     temporal_start: UTCDatetime | None = Field(default=None)
     temporal_end: UTCDatetime | None = Field(default=None)
-    device_name: str | None = Field(default=None, index=True)
+    facility_name: str | None = Field(default=None, index=True)
     access_level: AccessLevel | None = Field(default=None, index=True)
     license: str | None = Field(default=None)
     version: str | None = Field(default=None, index=True)
@@ -88,7 +88,7 @@ class DatasetBase(
         description=(
             "Roles that may read this dataset if it is restricted, and get credentials "
             "for its data if it is embargoed or restricted. Holding any one is enough; "
-            "an empty list lets in anyone signed in. If null, the shot's or device's "
+            "an empty list lets in anyone signed in. If null, the experiment's or facility's "
             "list applies."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
@@ -97,8 +97,8 @@ class DatasetBase(
         default=None,
         description=(
             "Roles that may change or delete this dataset and its distributions. Holding "
-            "any one is enough. Only fds-admin may set it. If null, the shot's or "
-            "device's list applies."
+            "any one is enough. Only fds-admin may set it. If null, the experiment's or "
+            "facility's list applies."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
     )
@@ -106,7 +106,7 @@ class DatasetBase(
         default=None,
         description=(
             "Trusted issuer allowlist for this dataset. If null, allowed issuers "
-            "inherit from the enclosing shot or device policy."
+            "inherit from the enclosing experiment or facility policy."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
     )
@@ -116,14 +116,14 @@ class DatasetBase(
         description=(
             "For a signal dataset: the geometry roles it uses (e.g. "
             "['thomson_positions']). Names roles, not versions; resolution finds "
-            "the correct version per shot at read time."
+            "the correct version per experiment at read time."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
     )
     geometry_roles: list[str] | None = Field(
         default=None,
         description=(
-            "For a geometry version (a device-level dataset): the geometry "
+            "For a geometry version (a facility-level dataset): the geometry "
             "components it provides. Usually one, but a bundled store may provide "
             "several."
         ),
@@ -133,7 +133,7 @@ class DatasetBase(
         default=None,
         description=(
             "For a signal dataset: the calibration roles it uses. Names roles, not "
-            "versions; resolution finds the applicable version(s) per shot at read "
+            "versions; resolution finds the applicable version(s) per experiment at read "
             "time. A role may resolve to an ordered chain of stages (see "
             "calibration_stage)."
         ),
@@ -142,7 +142,7 @@ class DatasetBase(
     calibration_roles: list[str] | None = Field(
         default=None,
         description=(
-            "For a calibration version (a device-level dataset): the calibration "
+            "For a calibration version (a facility-level dataset): the calibration "
             "components it provides."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
@@ -152,7 +152,7 @@ class DatasetBase(
         description=(
             "For a calibration version: its position in an ordered calibration "
             "chain (lower applies first). Non-overlap is enforced per (role, "
-            "stage), so different stages of a role may cover the same shot. None "
+            "stage), so different stages of a role may cover the same experiment. None "
             "for single-stage calibration."
         ),
     )
@@ -160,7 +160,7 @@ class DatasetBase(
         default=None,
         description=(
             "For a reference-resource version (geometry, calibration, …): which "
-            "shots this version covers. Shared across kinds; coverage must not "
+            "experiments this version covers. Shared across kinds; coverage must not "
             "overlap another version of the same role within a kind."
         ),
         sa_column=Column(JSONB_COLUMN, nullable=True),
@@ -173,7 +173,7 @@ class DatasetBase(
             "Marks the dataset as an annotation and matches the inline annotation of the "
             "same name on its subject. "
             "The subject fixes the frame: subject_dataset (dataset frame) or the "
-            "annotation's own shot_id (shot frame). Coordinates live in the "
+            "annotation's own experiment_id (experiment frame). Coordinates live in the "
             "annotation's data, in that frame."
         ),
     )
@@ -182,8 +182,8 @@ class DatasetBase(
 class Dataset(DatasetBase, TimestampMixin, table=True):
     __table_args__ = (
         ForeignKeyConstraint(
-            ["device_name", "shot_id"],
-            ["shot.device_name", "shot.id"],
+            ["facility_name", "experiment_id"],
+            ["experiment.facility_name", "experiment.id"],
         ),
         # Unattributed datasets: one per (name, context) minted here, and one per
         # (name, context, origin) from each federated catalogue. Two indexes
@@ -192,16 +192,16 @@ class Dataset(DatasetBase, TimestampMixin, table=True):
         Index(
             "idx_dataset_unique_local",
             "name",
-            "device_name",
-            "shot_id",
+            "facility_name",
+            "experiment_id",
             unique=True,
             postgresql_where=text("activity_id IS NULL AND origin IS NULL"),
         ),
         Index(
             "idx_dataset_unique_federated",
             "name",
-            "device_name",
-            "shot_id",
+            "facility_name",
+            "experiment_id",
             "origin",
             unique=True,
             postgresql_where=text("activity_id IS NULL AND origin IS NOT NULL"),
@@ -211,15 +211,15 @@ class Dataset(DatasetBase, TimestampMixin, table=True):
         Index(
             "idx_dataset_unique_with_activity",
             "name",
-            "device_name",
-            "shot_id",
+            "facility_name",
+            "experiment_id",
             "activity_id",
             unique=True,
             postgresql_where=text("activity_id IS NOT NULL"),
         ),
     )
     id: int | None = Field(default=None, primary_key=True)
-    shot_id: str | None = Field(default=None, index=True)
+    experiment_id: str | None = Field(default=None, index=True)
     activity_id: int | None = Field(default=None, foreign_key="activity.id", index=True)
     subject_dataset: int | None = Field(
         default=None,
@@ -227,18 +227,18 @@ class Dataset(DatasetBase, TimestampMixin, table=True):
         index=True,
         description=(
             "For an annotation linked to a specific Dataset: the source Dataset "
-            "this annotation localises a property in. Null for a shot-frame "
-            "annotation, whose subject is the shot it belongs to."
+            "this annotation localises a property in. Null for an experiment-frame "
+            "annotation, whose subject is the experiment it belongs to."
         ),
     )
     # The catalogue a federated record came from. NULL means it was minted in this FDS instance.
     origin: str | None = Field(default=None, index=True)
 
-    shot: "Shot" = Relationship(
+    experiment: "Experiment" = Relationship(
         back_populates="datasets",
         sa_relationship_kwargs={
-            "primaryjoin": "and_(Dataset.shot_id==Shot.id, Dataset.device_name==Shot.device_name)",
-            "foreign_keys": "[Dataset.shot_id, Dataset.device_name]",
+            "primaryjoin": "and_(Dataset.experiment_id==Experiment.id, Dataset.facility_name==Experiment.facility_name)",
+            "foreign_keys": "[Dataset.experiment_id, Dataset.facility_name]",
         },
     )
     activity: "Activity" = Relationship(back_populates="datasets")
@@ -285,8 +285,8 @@ class DatasetDerivation(DatasetDerivationBase, table=True):
 
 class DatasetReplacement(SQLModel, table=True):
     """One Dataset replacing another: ``replacement`` is the newer Dataset and
-    ``replaced`` is the one it replaces. Both are filed in the same device and
-    shot.
+    ``replaced`` is the one it replaces. Both are filed in the same facility and
+    experiment.
 
     A Dataset can replace several Datasets, and several can replace one.
     Deleting either Dataset deletes the row.
@@ -368,14 +368,14 @@ class GeneratedDatasetCreate(DatasetBase):
     the new Activity's.
     """
 
-    shot_id: str | None = None
+    experiment_id: str | None = None
     subject_dataset: int | None = None
     origin: str | None = None
     replaces: list[int] = Field(
         default_factory=list,
         description=(
             "The Datasets this one replaces: earlier versions of the same data, "
-            "filed in the same device and shot. A Dataset that replaces another "
+            "filed in the same facility and experiment. A Dataset that replaces another "
             "must name the Activity that generated it."
         ),
     )
@@ -422,7 +422,7 @@ class DatasetRead(DatasetBase, TimestampMixin):
     """
 
     id: int
-    shot_id: str | None = None
+    experiment_id: str | None = None
     activity_id: int | None = None
     activity: "ActivitySummary | None" = None
     subject_dataset: int | None = None
@@ -453,8 +453,8 @@ class DatasetUpdate(SQLModel):
     quality_flag: str | None = None
     temporal_start: UTCDatetime | None = None
     temporal_end: UTCDatetime | None = None
-    device_name: str | None = None
-    shot_id: str | None = None
+    facility_name: str | None = None
+    experiment_id: str | None = None
     activity_id: int | None = None
     access_level: AccessLevel | None = None
     title: str | None = None
@@ -468,7 +468,7 @@ class DatasetUpdate(SQLModel):
         description=(
             "Roles that may read this dataset if it is restricted, and get credentials "
             "for its data if it is embargoed or restricted. Holding any one is enough; "
-            "an empty list lets in anyone signed in. If null, the shot's or device's "
+            "an empty list lets in anyone signed in. If null, the experiment's or facility's "
             "list applies."
         ),
     )
@@ -476,15 +476,15 @@ class DatasetUpdate(SQLModel):
         default=None,
         description=(
             "Roles that may change or delete this dataset and its distributions. Holding "
-            "any one is enough. Only fds-admin may set it. If null, the shot's or "
-            "device's list applies."
+            "any one is enough. Only fds-admin may set it. If null, the experiment's or "
+            "facility's list applies."
         ),
     )
     allowed_idps: list[str] | None = Field(
         default=None,
         description=(
             "Trusted issuer allowlist for this dataset. If null, allowed issuers "
-            "inherit from the enclosing shot or device policy."
+            "inherit from the enclosing experiment or facility policy."
         ),
     )
     scientific_metadata: list[ScientificProperty] | None = None

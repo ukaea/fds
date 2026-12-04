@@ -10,7 +10,7 @@ import { Activity as ActivityType, Collection, Dataset, Distribution, Source } f
 import ProvenanceGraph from '@/components/ProvenanceGraph';
 import { ScientificMetadata } from '@/components/properties';
 import { RelatedGroup } from '@/components/related-data';
-import { useDeviceLabel } from '@/lib/use-device-label';
+import { capitalise, useExperimentLabel, useFacilityLabel } from '@/lib/use-facility-label';
 import { citation, resolveIdentifier } from '@/lib/identifiers';
 import { isHttp } from '@/lib/links';
 import type { JsonLd } from '@/lib/identifier-page';
@@ -119,7 +119,7 @@ function objectUrl(endpointUrl: string, s3Path: string): { origin: string; path:
   return { origin: url.origin, path: url.pathname.replace(/^\//, "") };
 }
 
-// Store reads are immutable at a given URL, and every dataset on a shot resolves
+// Store reads are immutable at a given URL, and every dataset on an experiment resolves
 // through the same root listing, so the cache is shared across navigations rather
 // than rebuilt per page. Bounded because chunks can be large; oldest entries go
 // first, which keeps the much-reused metadata resident in practice.
@@ -166,8 +166,8 @@ function rowMajorStrides(shape: number[]): number[] {
   return stride;
 }
 
-// Equilibrium reconstructions only cover part of the shot's time base, so the
-// first slice of a field like psi is routinely all NaN: on shot 30420 the first
+// Equilibrium reconstructions only cover part of the experiment's time base, so the
+// first slice of a field like psi is routinely all NaN: on experiment 30420 the first
 // 11 of 97 planes are empty. Opening on index 0 renders a blank square and reads
 // as a broken viewer, so start at the first sample that actually holds data.
 function defaultSliderIndices(
@@ -219,9 +219,9 @@ interface GroupMetadata {
 }
 
 // A store that consolidates at the root publishes one listing covering every
-// group in it. Reading a single IDS group therefore means reading the shot's
+// group in it. Reading a single IDS group therefore means reading the experiment's
 // root listing and taking the slice under that group, which is one request for
-// the whole shot instead of one per array, and is shared by every dataset on it.
+// the whole experiment instead of one per array, and is shared by every dataset on it.
 function sliceConsolidated(rootMeta: NodeMeta, groupPrefix: string): GroupMetadata | null {
   const all = rootMeta?.consolidated_metadata?.metadata;
   if (!all) return null;
@@ -483,19 +483,20 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
 
   const cite = datasetData ? citation(datasetData) : null;
 
-  const device = datasetData?.device_name;
-  const shot = datasetData?.shot_id;
-  const deviceLabel = useDeviceLabel(device);
+  const facility = datasetData?.facility_name;
+  const experiment = datasetData?.experiment_id;
+  const facilityLabel = useFacilityLabel(facility);
+  const experimentLabel = useExperimentLabel(facility);
 
   // An icechunk dataset may be a group in its collection's store, whose root is
   // the collection's root_url.
-  const { data: shotCollections } = useSWR<Collection[]>(
-    selectedDist && isIcechunk(selectedDist) && device && shot
-      ? `${API_BASE}/devices/${device}/shots/${shot}/collections`
+  const { data: experimentCollections } = useSWR<Collection[]>(
+    selectedDist && isIcechunk(selectedDist) && facility && experiment
+      ? `${API_BASE}/facilities/${facility}/experiments/${experiment}/collections`
       : null,
     fetcher
   );
-  const storeRoot = (shotCollections ?? [])
+  const storeRoot = (experimentCollections ?? [])
     .map((c) => c.root_url)
     .filter((r): r is string => Boolean(r) && Boolean(selectedDist?.url.startsWith(r as string)))
     .sort((a, b) => b.length - a.length)[0];
@@ -639,7 +640,7 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
 
            const allDimNames = new Set<string>();
            // CF convention: a variable names its non-dimension coordinates in a
-           // space-separated "coordinates" attribute. shot_id is one of these —
+           // space-separated "coordinates" attribute. experiment_id is one of these —
            // it labels the data rather than being data, so it is not plottable.
            const namedCoords = new Set<string>();
            arrayNames.forEach(k => {
@@ -896,17 +897,17 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
       {/* Header */}
       <div className="mb-8">
          <div className="flex items-center text-sm text-muted-foreground mb-6 font-medium">
-            <Link href="/devices" className="hover:text-primary transition-colors flex items-center">Devices</Link>
+            <Link href="/facilities" className="hover:text-primary transition-colors flex items-center">Facilities</Link>
             <ChevronRight className="w-4 h-4 mx-2 opacity-50" />
-            {device && (
+            {facility && (
               <>
-                <Link href={`/devices/${device}`} className="hover:text-primary transition-colors flex items-center">{deviceLabel}</Link>
+                <Link href={`/facilities/${facility}`} className="hover:text-primary transition-colors flex items-center">{facilityLabel}</Link>
                 <ChevronRight className="w-4 h-4 mx-2 opacity-50" />
               </>
             )}
-            {device && shot && (
+            {facility && experiment && (
               <>
-                <Link href={`/devices/${device}/shots/${shot}`} className="hover:text-primary transition-colors flex items-center">Shot #{shot}</Link>
+                <Link href={`/facilities/${facility}/experiments/${experiment}`} className="hover:text-primary transition-colors flex items-center">{capitalise(experimentLabel)} #{experiment}</Link>
                 <ChevronRight className="w-4 h-4 mx-2 opacity-50" />
               </>
             )}
@@ -1124,7 +1125,7 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
             <ScientificMetadata properties={datasetData?.scientific_metadata} className="bg-card/60 shadow-xl border-border" />
 
             {/* Datasets resolved for this one. The annotations are those whose
-                subject is this dataset — the shot's are resolved on the shot,
+                subject is this dataset — the experiment's are resolved on the experiment,
                 on its axes, and deliberately not folded in here. */}
             {((datasetData?.geometry?.length ?? 0) > 0 || (datasetData?.calibration?.length ?? 0) > 0 || (datasetData?.annotations?.length ?? 0) > 0) && (
                 <div className="card p-6 bg-card/60 shadow-xl border-border">
@@ -1349,7 +1350,7 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
                                                 const n = shape.length;
 
                                                 if (n === 0) {
-                                                    // A 0-d field such as shot_id. There is nothing to plot
+                                                    // A 0-d field such as experiment_id. There is nothing to plot
                                                     // against, so show the value rather than an empty axis.
                                                     return (
                                                         <div className="flex flex-col items-center justify-center">

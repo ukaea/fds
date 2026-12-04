@@ -11,9 +11,9 @@ from fds.models.activity import (
     AgentRole,
 )
 from fds.models.dataset import DatasetCreate
-from fds.models.device import Device
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.policy import AccessLevel
-from fds.models.shot import Shot
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
@@ -34,12 +34,14 @@ def test_jsonld_provenance(
     admin_user_token: dict[str, str],
 ):
     # 1. Setup Resources
-    device = Device(name="prov-device", description="Test Device", type="tokamak")
-    session.add(device)
+    facility = Facility(
+        name="prov-facility", description="Test Facility", type="tokamak"
+    )
+    session.add(facility)
     session.commit()
 
-    shot = Shot(id="100", device_name=device.name)
-    session.add(shot)
+    experiment = Experiment(id="100", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     # Create Source and Activity
@@ -71,8 +73,8 @@ def test_jsonld_provenance(
         DatasetCreate(
             name="prov-dataset",
             level=1,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/prov",
             access_level=AccessLevel("public"),
             activity_id=activity.id,
@@ -130,10 +132,10 @@ def test_jsonld_no_provenance(
     admin_user_token: dict[str, str],
 ):
     """Dataset without an activity should not include prov:wasGeneratedBy."""
-    device = Device(name="no-prov-device", type="tokamak")
-    session.add(device)
-    shot = Shot(id="200", device_name=device.name)
-    session.add(shot)
+    facility = Facility(name="no-prov-facility", type="tokamak")
+    session.add(facility)
+    experiment = Experiment(id="200", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     dataset_service = DatasetService(session)
@@ -141,8 +143,8 @@ def test_jsonld_no_provenance(
         DatasetCreate(
             name="no-prov-dataset",
             level=1,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/noprov",
             access_level=AccessLevel("public"),
         ),
@@ -166,10 +168,10 @@ def test_jsonld_provenance_with_timestamps(
     """prov:startedAtTime and prov:endedAtTime appear when set on the Activity."""
     from datetime import datetime
 
-    device = Device(name="ts-device", type="tokamak")
-    session.add(device)
-    shot = Shot(id="300", device_name=device.name)
-    session.add(shot)
+    facility = Facility(name="ts-facility", type="tokamak")
+    session.add(facility)
+    experiment = Experiment(id="300", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     source = SourceService(session).create(
@@ -188,8 +190,8 @@ def test_jsonld_provenance_with_timestamps(
         DatasetCreate(
             name="ts-dataset",
             level=0,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/ts",
             access_level=AccessLevel("public"),
             activity_id=activity.id,
@@ -214,10 +216,10 @@ def test_jsonld_provenance_with_inputs(
     admin_user_token: dict[str, str],
 ):
     """prov:used lists the input datasets declared on the producing Activity."""
-    device = Device(name="inp-prov-device", type="tokamak")
-    session.add(device)
-    shot = Shot(id="400", device_name=device.name)
-    session.add(shot)
+    facility = Facility(name="inp-prov-facility", type="tokamak")
+    session.add(facility)
+    experiment = Experiment(id="400", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     source = SourceService(session).create(
@@ -229,8 +231,8 @@ def test_jsonld_provenance_with_inputs(
         DatasetCreate(
             name="raw-input",
             level=0,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/raw",
             access_level=AccessLevel("public"),
         ),
@@ -250,8 +252,8 @@ def test_jsonld_provenance_with_inputs(
         DatasetCreate(
             name="derived",
             level=1,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/derived",
             access_level=AccessLevel("public"),
             activity_id=activity.id,
@@ -285,10 +287,10 @@ def test_jsonld_provenance_with_instrument(
     admin_user_token: dict[str, str],
 ):
     """An instrument (Source kind=instrument) serialises as a roled prov:used Entity."""
-    device = Device(name="instr-device", type="tokamak")
-    session.add(device)
-    shot = Shot(id="500", device_name=device.name)
-    session.add(shot)
+    facility = Facility(name="instr-facility", type="tokamak")
+    session.add(facility)
+    experiment = Experiment(id="500", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     diagnostic = SourceService(session).create(
@@ -310,8 +312,8 @@ def test_jsonld_provenance_with_instrument(
         DatasetCreate(
             name="raw-thomson",
             level=0,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/raw-thomson",
             access_level=AccessLevel("public"),
             activity_id=acquisition.id,
@@ -343,10 +345,10 @@ def test_jsonld_multi_agent_associations(
     admin_user_token: dict[str, str],
 ):
     """Executor + orchestrator appear as roled prov:qualifiedAssociation."""
-    device = Device(name="multi-agent-device", type="tokamak")
-    session.add(device)
-    shot = Shot(id="600", device_name=device.name)
-    session.add(shot)
+    facility = Facility(name="multi-agent-facility", type="tokamak")
+    session.add(facility)
+    experiment = Experiment(id="600", facility_name=facility.name)
+    session.add(experiment)
     session.commit()
 
     code = SourceService(session).create(
@@ -376,8 +378,8 @@ def test_jsonld_multi_agent_associations(
         DatasetCreate(
             name="t_e_profile",
             level=2,
-            device_name=device.name,
-            shot_id=shot.id,
+            facility_name=facility.name,
+            experiment_id=experiment.id,
             url="s3://test/te",
             access_level=AccessLevel("public"),
             activity_id=analysis.id,

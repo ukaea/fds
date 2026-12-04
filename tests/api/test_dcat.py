@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from fds.core.config import config
-from fds.models.device import Device
+from fds.models.facility import Facility
 from fds.models.policy import AccessLevel
 
 
@@ -11,45 +11,45 @@ def test_metadata_persistence(session: Session):
     """
     Test that DCAT metadata fields (title, description, publisher) are correctly saved.
     """
-    # Create a device with metadata
-    device = Device(
-        name="test-device-dcat",
-        title="Test Device Title",
-        description="A test device for DCAT verification",
+    # Create a facility with metadata
+    facility = Facility(
+        name="test-facility-dcat",
+        title="Test Facility Title",
+        description="A test facility for DCAT verification",
         publisher="Test Publisher",
         access_level=AccessLevel.PUBLIC,
     )
-    session.add(device)
+    session.add(facility)
     session.commit()
-    session.refresh(device)
+    session.refresh(facility)
 
-    assert device.title == "Test Device Title"
-    assert device.description == "A test device for DCAT verification"
-    assert device.publisher == "Test Publisher"
-    assert device.created_at is not None
-    assert device.updated_at is not None
+    assert facility.title == "Test Facility Title"
+    assert facility.description == "A test facility for DCAT verification"
+    assert facility.publisher == "Test Publisher"
+    assert facility.created_at is not None
+    assert facility.updated_at is not None
 
 
 def test_get_catalog(test_client: TestClient, session: Session):
     """
     Test the /v1/catalog endpoint returns valid JSON-LD structure.
     """
-    public_device = Device(
+    public_facility = Facility(
         name="mast",
         title="MAST Upgrade",
         description="Mega Ampere Spherical Tokamak",
         publisher="UKAEA",
         access_level=AccessLevel.PUBLIC,
     )
-    restricted_device = Device(
-        name="private-device",
-        title="Private Device",
-        description="Restricted device metadata",
+    restricted_facility = Facility(
+        name="private-facility",
+        title="Private Facility",
+        description="Restricted facility metadata",
         publisher="Private Publisher",
         access_level=AccessLevel.RESTRICTED,
     )
-    session.add(public_device)
-    session.add(restricted_device)
+    session.add(public_facility)
+    session.add(restricted_facility)
     session.commit()
 
     response = test_client.get("/v1/catalog")
@@ -62,7 +62,7 @@ def test_get_catalog(test_client: TestClient, session: Session):
     assert data["@type"] == "dcat:Catalog"
     assert data["title"] == "Fusion Data Service Catalog"
 
-    # Check Sub-catalogs (Devices)
+    # Check Sub-catalogs (Facilities)
     sub_catalogs = data.get("dcat:catalog", [])
     assert len(sub_catalogs) > 0
 
@@ -75,7 +75,7 @@ def test_get_catalog(test_client: TestClient, session: Session):
     assert mast_entry["publisher"] == "UKAEA"
 
     private_entry = next(
-        (item for item in sub_catalogs if item["identifier"] == "private-device"),
+        (item for item in sub_catalogs if item["identifier"] == "private-facility"),
         None,
     )
     assert private_entry is None

@@ -4,11 +4,11 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.file_access import S3Credentials
-from fds.models.shot import ShotCreate
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
 def test_get_credentials(test_client: TestClient, admin_user_token: dict):
@@ -19,7 +19,7 @@ def test_get_credentials(test_client: TestClient, admin_user_token: dict):
     response = test_client.post(
         "/v1/file-access/credentials",
         headers=admin_user_token,
-        json={"shot_id": None},  # Empty filter
+        json={"experiment_id": None},  # Empty filter
     )
     assert response.status_code == 200
     data = response.json()
@@ -53,12 +53,16 @@ def test_credentials_include_storage_options(
     ``storage_options`` goes straight into ``xr.open_dataset``.
     """
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
-    DeviceService(session).create(DeviceCreate(name="BULK", type="Tokamak"), user=admin)
-    ShotService(session).create(ShotCreate(id="7", device_name="BULK"), user=admin)
+    FacilityService(session).create(
+        FacilityCreate(name="BULK", type="Tokamak"), user=admin
+    )
+    ExperimentService(session).create(
+        ExperimentCreate(id="7", facility_name="BULK"), user=admin
+    )
     session.commit()
 
     test_client.post(
-        "/v1/devices/BULK/shots/7/datasets/",
+        "/v1/facilities/BULK/experiments/7/datasets/",
         headers=admin_user_token,
         json={
             "name": "bulk1",
@@ -83,7 +87,7 @@ def test_credentials_include_storage_options(
         return_value=mock_provider,
     )
 
-    body = {"device_name": "BULK", "shot_id": "7"}
+    body = {"facility_name": "BULK", "experiment_id": "7"}
 
     plain = test_client.post(
         "/v1/file-access/credentials", headers=admin_user_token, json=body

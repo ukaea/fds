@@ -67,7 +67,7 @@ export function splitProperties(properties?: ScientificProperty[]): {
   };
 }
 
-// Annotations sharing a name and value, such as every ELM in a shot, shown as
+// Annotations sharing a name and value, such as every ELM in an experiment, shown as
 // one entry. A group's members are its annotated groups of that name.
 export interface AnnotationSet {
   name: string;
@@ -286,7 +286,7 @@ function sortValues(values: string[]): string[] {
 // combine. Returns '' for no tokens, which withQuery then drops: an unfiltered
 // listing keeps the url the prop fetch uses, so SWR makes one request for both.
 export function propertyQuery(
-  parameter: 'property' | 'shot_property',
+  parameter: 'property' | 'experiment_property',
   tokens: string[]
 ): string {
   if (tokens.length === 0) return '';

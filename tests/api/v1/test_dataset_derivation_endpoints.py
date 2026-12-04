@@ -3,10 +3,10 @@ from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
 from fds.models.dataset import DatasetCreate, DatasetDerivationCreate
-from fds.models.device import DeviceCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
+from fds.services.facility_service import FacilityService
 from tests.conftest import resource
 
 
@@ -97,14 +97,14 @@ def test_restricted_dataset_derivations_are_not_public(
 ):
     """Provenance must not be reachable by going straight to the sub-resource of a
     dataset whose own endpoint refuses the caller."""
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), user=admin_user
     )
     secret = DatasetService(session).create(
         DatasetCreate(
             name="secret",
             level=0,
-            device_name="MAST",
+            facility_name="MAST",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,

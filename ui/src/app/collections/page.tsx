@@ -7,7 +7,7 @@ import { fetcher, API_BASE } from '@/lib/api';
 import { usePagedList } from '@/lib/use-paged-list';
 import { LoadMore } from '@/components/load-more';
 import { CollapsibleSection } from '@/components/collapsible-section';
-import { Collection, Device } from '@/lib/types';
+import { Collection, Facility } from '@/lib/types';
 import { Layers, Database, ChevronRight, Globe, Server } from 'lucide-react';
 import { memberCount } from '@/components/activity-card';
 import { ActivityBadge } from '@/components/activity-label';
@@ -48,9 +48,9 @@ function CollectionCard({ col }: { col: Collection }) {
         {!!col.replaced_by?.length && (
           <span className="px-2.5 py-0.5 rounded-full border text-foreground bg-muted border-border">replaced</span>
         )}
-        {col.shot_id && (
+        {col.experiment_id && (
           <span className="px-2.5 py-0.5 rounded-full border text-foreground bg-muted border-border">
-            shot {col.shot_id}
+            experiment {col.experiment_id}
           </span>
         )}
         {!!col.datasets?.length && (
@@ -118,7 +118,7 @@ function ScopeCollections({
 }
 
 export default function CollectionsPage() {
-  const { data: devices, isLoading } = useSWR<Device[]>(`${API_BASE}/devices/`, fetcher);
+  const { data: facilities, isLoading } = useSWR<Facility[]>(`${API_BASE}/facilities/`, fetcher);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const onLoaded = useCallback(
     (scope: string, count: number) =>
@@ -128,7 +128,7 @@ export default function CollectionsPage() {
     []
   );
 
-  const scopes = 1 + (devices?.length ?? 0);
+  const scopes = 1 + (facilities?.length ?? 0);
   const settled = Object.keys(counts).length === scopes;
   const empty = !isLoading && settled && Object.values(counts).every((n) => n === 0);
 
@@ -140,7 +140,7 @@ export default function CollectionsPage() {
           Collections group datasets into a single citable unit
           (<code className="text-foreground">dcat:Catalog</code>): the outputs of an Activity, a curated
           selection, or the contents of a store. Global collections are listed first, then each
-          device&apos;s, including those on its shots. Simulations can also be browsed under{' '}
+          facility&apos;s, including those on its experiments. Simulations can also be browsed under{' '}
           <Link href="/simulations" className="text-primary hover:underline">Simulations</Link>.
         </p>
       </div>
@@ -156,13 +156,13 @@ export default function CollectionsPage() {
             url={`${API_BASE}/collections?scope=global`}
             onLoaded={onLoaded}
           />
-          {devices?.map((device) => (
+          {facilities?.map((facility) => (
             <ScopeCollections
-              key={device.name}
-              scope={device.name}
-              title={device.title || device.name}
+              key={facility.name}
+              scope={facility.name}
+              title={facility.title || facility.name}
               icon={<Server className="w-4 h-4 text-muted-foreground" />}
-              url={`${API_BASE}/devices/${device.name}/collections`}
+              url={`${API_BASE}/facilities/${facility.name}/collections`}
               onLoaded={onLoaded}
             />
           ))}

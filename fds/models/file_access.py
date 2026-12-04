@@ -91,8 +91,8 @@ class CredentialRequest(BaseModel):
     Filter for credential generation.
     """
 
-    shot_id: str | None = None
-    device_name: str | None = None
+    experiment_id: str | None = None
+    facility_name: str | None = None
     data_urls: list[str] | None = None
 
 
