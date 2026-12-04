@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -58,6 +59,22 @@ class FakeFDS(httpx.AsyncBaseTransport):
             request.url.path, (404, {"detail": "Not Found"})
         )
         return httpx.Response(status, json=body)
+
+
+class SlowDatasets(FakeFDS):
+    """A FakeFDS that answers a shot's datasets after its other requests, and
+    keeps the paths it has answered."""
+
+    def __init__(self, answers: dict[str, tuple[int, Any]]):
+        super().__init__(answers)
+        self.answered: list[str] = []
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/datasets"):
+            await asyncio.sleep(0.01)
+        response = await super().handle_async_request(request)
+        self.answered.append(request.url.path)
+        return response
 
 
 def catalogue_on(
@@ -276,6 +293,16 @@ async def test_get_shot_reports_a_shot_that_does_not_exist():
 
     with pytest.raises(ToolError, match="Not found: Shot '99999' not found"):
         await get_shot(catalogue_on(fds), device="mast", shot="99999")
+
+
+async def test_get_shot_reports_a_failure_only_once_its_other_requests_finish():
+    fds = SlowDatasets(
+        {"/v1/devices/mast/shots/99999": (404, {"detail": "Shot '99999' not found"})}
+    )
+
+    with pytest.raises(ToolError, match="Not found"):
+        await get_shot(catalogue_on(fds), device="mast", shot="99999")
+    assert "/v1/devices/mast/shots/99999/datasets" in fds.answered
 
 
 async def test_search_datasets_on_a_shot_needs_the_device():

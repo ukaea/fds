@@ -5,7 +5,11 @@ from typing import Any
 import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from fds.core.context import drain_restricted_access, request_context
+from fds.core.context import (
+    drain_restricted_access,
+    drain_restricted_summarised,
+    request_context,
+)
 
 logger = structlog.get_logger("fds.audit")
 
@@ -91,6 +95,7 @@ class AuditMiddleware:
                     returned=context.returned,
                     truncated=context.truncated,
                     **drain_restricted_access(),
+                    **drain_restricted_summarised(),
                 )
 
 

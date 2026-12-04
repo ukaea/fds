@@ -62,18 +62,16 @@ def test_read_restricted_shot_anonymous(
     assert response.status_code == 401
 
 
-def test_read_restricted_shot_authenticated(
+def test_read_restricted_shot_without_read_roles_refuses_a_user_without_roles(
     test_client: TestClient,
     session: Session,
     admin_user: AuthenticatedUser,
     non_admin_user_token: dict,
 ):
-    # Setup
     DeviceService(session).create(
         DeviceCreate(name="ITER", type="Tokamak"), user=admin_user
     )
-    shot_service = ShotService(session)
-    shot = shot_service.create(
+    ShotService(session).create(
         ShotCreate(
             id="shot-auth", device_name="ITER", access_level=AccessLevel.RESTRICTED
         ),
@@ -81,15 +79,39 @@ def test_read_restricted_shot_authenticated(
     )
     session.commit()
 
-    # Act: Read WITH token (any valid user)
-    # non_admin_user_token is a fixture providing a valid bearer
     response = test_client.get(
-        f"/v1/devices/ITER/shots/{shot.id}", headers=non_admin_user_token
+        "/v1/devices/ITER/shots/shot-auth", headers=non_admin_user_token
     )
 
-    # Assert: Success
+    assert response.status_code == 403
+
+
+def test_read_restricted_shot_with_empty_read_roles_lets_in_anyone_signed_in(
+    test_client: TestClient,
+    session: Session,
+    admin_user: AuthenticatedUser,
+    non_admin_user_token: dict,
+):
+    DeviceService(session).create(
+        DeviceCreate(name="ITER", type="Tokamak"), user=admin_user
+    )
+    ShotService(session).create(
+        ShotCreate(
+            id="shot-open",
+            device_name="ITER",
+            access_level=AccessLevel.RESTRICTED,
+            read_roles=[],
+        ),
+        user=admin_user,
+    )
+    session.commit()
+
+    response = test_client.get(
+        "/v1/devices/ITER/shots/shot-open", headers=non_admin_user_token
+    )
+
     assert response.status_code == 200
-    assert response.json()["id"] == "shot-auth"
+    assert response.json()["id"] == "shot-open"
 
 
 def test_list_shots_filtering(

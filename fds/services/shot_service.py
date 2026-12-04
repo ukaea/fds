@@ -42,7 +42,7 @@ from fds.services.filters import (
 )
 from fds.services.jsonld import map_shot_to_dcat
 from fds.services.reference_service import REFERENCE_KINDS, ReferenceService
-from fds.services.visibility import read_page, readable_clause
+from fds.services.visibility import read_page, summarised_clause
 
 # Tolerance (seconds) when checking an explicit shot_duration against the
 # shot_at/shot_end interval, so a whole-second duration is not rejected against a
@@ -245,7 +245,8 @@ class ShotService(BaseService[Shot, ShotCreate, ShotUpdate]):
         maximums: list[str] | None = None,
         id_prefix: str | None = None,
     ) -> list[Any]:
-        """The filtered scope, restricted to shots this caller may read."""
+        """The filtered scope of a summary, restricted to shots this caller may
+        read."""
         device = normalise_device_name(device_name) or ""
         if not self.session.exec(select(Device).where(Device.name == device)).first():
             raise DeviceNotFoundError(f"Device '{device_name}' not found")
@@ -254,7 +255,7 @@ class ShotService(BaseService[Shot, ShotCreate, ShotUpdate]):
             device, properties, minimums, maximums, id_prefix
         )
         scope = select(Shot).where(*where)
-        where.append(readable_clause(self.session, Shot, user, scope))
+        where.append(summarised_clause(self.session, Shot, user, scope))
         return where
 
     def property_values(

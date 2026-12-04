@@ -27,6 +27,8 @@ class RequestContext:
     restricted: dict[ReadTier, dict[str, set[ResourceId]]] = field(
         default_factory=lambda: {tier: {} for tier in ReadTier}
     )
+    # A summary names no records, so it is recorded as a count per type.
+    summarised: dict[str, int] = field(default_factory=dict)
     truncated: bool = False
     returned: int = 0
     db_queries: int = 0
@@ -97,6 +99,15 @@ def record_restricted_access(
     by_type.setdefault(resource_type, set()).add(resource_id)
 
 
+def record_restricted_summarised(resource_type: str, count: int) -> None:
+    """Record that the caller was served a summary, such as a property summary,
+    of ``count`` resources that are not public."""
+    ctx = _request_context.get()
+    if ctx is None or count == 0:
+        return
+    ctx.summarised[resource_type] = ctx.summarised.get(resource_type, 0) + count
+
+
 def drain_restricted_access() -> dict[str, dict[str, list[ResourceId]]]:
     """Return what was accessed, keyed for the audit line, and clear it."""
     ctx = _request_context.get()
@@ -112,3 +123,14 @@ def drain_restricted_access() -> dict[str, dict[str, list[ResourceId]]]:
     for by_type in ctx.restricted.values():
         by_type.clear()
     return {key: value for key, value in drained.items() if value}
+
+
+def drain_restricted_summarised() -> dict[str, dict[str, int]]:
+    """Return what was summarised, keyed for the audit line, and clear it."""
+    ctx = _request_context.get()
+    if ctx is None or not ctx.summarised:
+        return {}
+
+    drained = {"restricted_summarised": dict(ctx.summarised)}
+    ctx.summarised.clear()
+    return drained

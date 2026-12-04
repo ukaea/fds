@@ -2,6 +2,7 @@ import io
 import json
 import logging
 import os
+import threading
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -88,8 +89,14 @@ def session_fixture(engine) -> Generator[Session, None, None]:
 
 @pytest.fixture(name="test_client")
 def client_fixture(session: Session) -> Generator[TestClient, None, None]:
+    # Every request shares this one session. The MCP server's tools make several
+    # requests to the app at once, so each request waits for the session until
+    # the one before it has finished with it.
+    lock = threading.Lock()
+
     def get_session_override():
-        return session
+        with lock:
+            yield session
 
     app.dependency_overrides[get_session] = get_session_override
     client = TestClient(app)
@@ -255,6 +262,26 @@ def log_lines(monkeypatch):
 
     monkeypatch.undo()
     setup_logging()
+
+
+def request_line(lines: list[dict]) -> dict:
+    """The audit trail's one line for the request, among ``lines``."""
+    (line,) = [
+        entry
+        for entry in lines
+        if entry.get("logger") == "fds.audit" and entry["event"] == "request"
+    ]
+    return line
+
+
+def changes(lines: list[dict]) -> list[dict]:
+    """The audit trail's lines among ``lines`` for records created, changed or
+    deleted. FDS writes one for each once it is saved."""
+    return [
+        line
+        for line in lines
+        if line.get("logger") == "fds.audit" and "operation" in line
+    ]
 
 
 def resource(document: dict) -> dict:

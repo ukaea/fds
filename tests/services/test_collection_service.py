@@ -452,6 +452,69 @@ def test_remove_dataset_not_member(
         collection_service.remove_dataset(col.id, ds.id, admin_user)
 
 
+def test_create_collection_refuses_a_dataset_the_caller_cannot_read(
+    device_service: DeviceService,
+    dataset_service: DatasetService,
+    collection_service: CollectionService,
+    admin_user: AuthenticatedUser,
+):
+    """Naming a Dataset in a new Collection needs read access to the Dataset."""
+    device_service.create(
+        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    )
+    device_service.create(
+        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    )
+    ours = _make_dataset(
+        dataset_service, admin_user, url="s3://bucket/ours", device_name="MINE"
+    )
+    theirs = _make_dataset(
+        dataset_service, admin_user, url="s3://bucket/theirs", device_name="THEIRS"
+    )
+    assert ours.id is not None and theirs.id is not None
+    writer = AuthenticatedUser(id="writer", roles=("mine-write",))
+
+    collection_service.create(
+        CollectionCreate(name="ours", device_name="MINE", datasets=[ours.id]), writer
+    )
+    with pytest.raises(ForbiddenError):
+        collection_service.create(
+            CollectionCreate(name="mixed", device_name="MINE", datasets=[theirs.id]),
+            writer,
+        )
+
+
+def test_add_dataset_refuses_a_dataset_the_caller_cannot_read(
+    device_service: DeviceService,
+    dataset_service: DatasetService,
+    collection_service: CollectionService,
+    admin_user: AuthenticatedUser,
+):
+    """Adding a Dataset to a Collection needs read access to the Dataset."""
+    device_service.create(
+        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    )
+    device_service.create(
+        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    )
+    ours = _make_dataset(
+        dataset_service, admin_user, url="s3://bucket/ours", device_name="MINE"
+    )
+    theirs = _make_dataset(
+        dataset_service, admin_user, url="s3://bucket/theirs", device_name="THEIRS"
+    )
+    assert ours.id is not None and theirs.id is not None
+    col = collection_service.create(
+        CollectionCreate(name="run", device_name="MINE"), admin_user
+    )
+    assert col.id is not None
+    writer = AuthenticatedUser(id="writer", roles=("mine-write",))
+
+    collection_service.add_dataset(col.id, ours.id, writer)
+    with pytest.raises(ForbiddenError):
+        collection_service.add_dataset(col.id, theirs.id, writer)
+
+
 def test_dataset_belongs_to_multiple_collections(
     dataset_service: DatasetService,
     collection_service: CollectionService,
@@ -512,6 +575,68 @@ def test_add_child_collection_duplicate(
     collection_service.add_child_collection(parent.id, child.id, admin_user)
     with pytest.raises(ConflictError):
         collection_service.add_child_collection(parent.id, child.id, admin_user)
+
+
+def test_add_child_collection_refuses_a_child_the_caller_cannot_read(
+    device_service: DeviceService,
+    collection_service: CollectionService,
+    admin_user: AuthenticatedUser,
+):
+    """Nesting a Collection needs read access to the child."""
+    device_service.create(
+        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    )
+    device_service.create(
+        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    )
+    parent = collection_service.create(
+        CollectionCreate(name="parent", device_name="MINE"), admin_user
+    )
+    ours = collection_service.create(
+        CollectionCreate(name="ours", device_name="MINE"), admin_user
+    )
+    theirs = collection_service.create(
+        CollectionCreate(name="theirs", device_name="THEIRS"), admin_user
+    )
+    assert parent.id is not None and ours.id is not None and theirs.id is not None
+    writer = AuthenticatedUser(id="writer", roles=("mine-write",))
+
+    collection_service.add_child_collection(parent.id, ours.id, writer)
+    with pytest.raises(ForbiddenError):
+        collection_service.add_child_collection(parent.id, theirs.id, writer)
+
+
+def test_writer_removes_members_they_cannot_read(
+    device_service: DeviceService,
+    dataset_service: DatasetService,
+    collection_service: CollectionService,
+    admin_user: AuthenticatedUser,
+):
+    """Removing a member from a Collection needs only write access to the Collection."""
+    device_service.create(
+        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    )
+    device_service.create(
+        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    )
+    dataset = _make_dataset(dataset_service, admin_user, device_name="THEIRS")
+    child = collection_service.create(
+        CollectionCreate(name="theirs", device_name="THEIRS"), admin_user
+    )
+    parent = collection_service.create(
+        CollectionCreate(name="parent", device_name="MINE"), admin_user
+    )
+    assert dataset.id is not None and child.id is not None and parent.id is not None
+    collection_service.add_dataset(parent.id, dataset.id, admin_user)
+    collection_service.add_child_collection(parent.id, child.id, admin_user)
+    writer = AuthenticatedUser(id="writer", roles=("mine-write",))
+
+    collection_service.remove_dataset(parent.id, dataset.id, writer)
+    collection_service.remove_child_collection(parent.id, child.id, writer)
+
+    read = collection_service.to_read_model(parent, user=admin_user)
+    assert not read.datasets
+    assert not read.child_collections
 
 
 def test_remove_child_collection_not_nested(

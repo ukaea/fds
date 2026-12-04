@@ -27,7 +27,12 @@ from fds.auth.access_control import (
     resolve_policy,
 )
 from fds.core.audit import resource_id
-from fds.core.context import ReadTier, record_restricted_access, record_returned
+from fds.core.context import (
+    ReadTier,
+    record_restricted_access,
+    record_restricted_summarised,
+    record_returned,
+)
 from fds.models.collection import Collection
 from fds.models.dataset import Dataset
 from fds.models.device import Device
@@ -143,6 +148,30 @@ def readable_clause(
     left out rather than let through.
     """
     readable = _readable(session, model, user, scope)
+    return or_(*(match for match, _ in readable)) if readable else false()
+
+
+def summarised_clause(
+    session: Session,
+    model: type[Listed],
+    user: AuthenticatedUser,
+    scope: SelectOfScalar[Any],
+) -> ColumnElement[bool]:
+    """``readable_clause`` for a summary of ``scope``, such as a property summary.
+
+    A summary names none of the rows it covers, so the audit trail records
+    instead how many restricted rows of ``scope`` ``user`` may read.
+    """
+    readable = _readable(session, model, user, scope)
+    restricted = [
+        match
+        for match, policy in readable
+        if policy.access_level == AccessLevel.RESTRICTED
+    ]
+    if restricted:
+        covered = scope.where(or_(*restricted)).order_by(None).subquery()
+        count = session.exec(select(func.count()).select_from(covered)).one()
+        record_restricted_summarised(_COLUMNS[model].table, count)
     return or_(*(match for match, _ in readable)) if readable else false()
 
 
@@ -301,7 +330,7 @@ def _readable(
     readable = []
     for combination in combinations:
         policy = _policy(combination, device_policies)
-        if read_denial(model, policy, user) is None:
+        if read_denial(policy, user) is None:
             readable.append((_matching(columns, combination), policy))
     return readable
 
