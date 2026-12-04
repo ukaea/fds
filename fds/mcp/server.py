@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from typing import Annotated, Any, Literal
 
 import httpx2 as httpx
@@ -263,6 +263,17 @@ async def search_shots(
     }
 
 
+async def all_of(*requests: Awaitable[Any]) -> list[Any]:
+    """The results of ``requests``, made at once, in the order given. A failure
+    is raised only once every request has finished, so a tool never answers
+    while a request it made is still running."""
+    results = await asyncio.gather(*requests, return_exceptions=True)
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+    return results
+
+
 async def device_to_search(
     catalogue: Catalogue, ctx: Context | None, device: str | None
 ) -> tuple[str, bool] | InputRequiredResult:
@@ -355,7 +366,7 @@ async def get_shot(catalogue: CatalogueDep, device: str, shot: str) -> dict[str,
         record,
         (datasets, dataset_paging),
         (collections, collection_paging),
-    ) = await asyncio.gather(
+    ) = await all_of(
         catalogue.get(path),
         catalogue.page(f"{path}/datasets", {}, 0, 50),
         catalogue.page(f"{path}/collections", {}, 0, 50),
@@ -429,7 +440,7 @@ async def get_dataset(catalogue: CatalogueDep, id: int) -> dict[str, Any]:
     Args:
         id: The dataset's ID, from a search.
     """
-    dataset, lineage = await asyncio.gather(
+    dataset, lineage = await all_of(
         catalogue.get(f"/datasets/{id}"), catalogue.get(f"/datasets/{id}/lineage")
     )
     record = {
@@ -508,7 +519,7 @@ async def get_collection(catalogue: CatalogueDep, id: int) -> dict[str, Any]:
     Args:
         id: The collection's ID, from a search.
     """
-    collection, (children, _) = await asyncio.gather(
+    collection, (children, _) = await all_of(
         catalogue.get(f"/collections/{id}"),
         catalogue.page(f"/collections/{id}/collections", {}, 0, 50),
     )
