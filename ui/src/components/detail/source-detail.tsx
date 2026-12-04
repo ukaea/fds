@@ -76,7 +76,7 @@ export default function SourceDetail({ id }: { id: string }) {
     );
   }
 
-  const isDeviceLinked = !!source.device_name;
+  const isFacilityLinked = !!source.facility_name;
   const kindInfo = source.kind ? KIND_INFO[source.kind] : null;
 
   return (
@@ -96,14 +96,14 @@ export default function SourceDetail({ id }: { id: string }) {
       {/* Source Header */}
       <div className="card overflow-hidden mb-8">
         <div className={`h-1.5 w-full ${
-          isDeviceLinked
+          isFacilityLinked
             ? 'bg-gradient-to-r from-muted to-muted'
             : 'bg-gradient-to-r from-muted to-muted'
         }`} />
         <div className="p-8">
           <div className="flex items-start gap-4 mb-6">
             <div className={`p-3 rounded-xl ${
-              isDeviceLinked
+              isFacilityLinked
                 ? 'bg-muted text-foreground'
                 : 'bg-muted text-foreground'
             }`}>
@@ -113,12 +113,12 @@ export default function SourceDetail({ id }: { id: string }) {
               <h1 className="text-3xl font-bold text-foreground mb-2">{source.name}</h1>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border font-medium ${
-                  isDeviceLinked
+                  isFacilityLinked
                     ? 'text-foreground bg-muted border-border'
                     : 'text-foreground bg-muted border-border'
                 }`}>
-                  {isDeviceLinked ? (
-                    <><Server className="w-3 h-3" /> Device-Linked Source</>
+                  {isFacilityLinked ? (
+                    <><Server className="w-3 h-3" /> Facility-Linked Source</>
                   ) : (
                     <><Globe className="w-3 h-3" /> Global Source</>
                   )}
@@ -162,7 +162,7 @@ export default function SourceDetail({ id }: { id: string }) {
             <div>
               <dt className="text-sm text-muted-foreground mb-1">Scope</dt>
               <dd className="text-foreground text-sm">
-                {isDeviceLinked ? `Device: ${source.device_name}` : 'Global'}
+                {isFacilityLinked ? `Facility: ${source.facility_name}` : 'Global'}
               </dd>
             </div>
             <div>

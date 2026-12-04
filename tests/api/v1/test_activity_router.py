@@ -6,15 +6,15 @@ from fds.auth.security import AuthenticatedUser
 from fds.models.activity import Activity, ActivityCreate, ActivityType
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 from tests.conftest import resource
 
@@ -40,19 +40,20 @@ def activity_fixture(session: Session, source, admin_user: AuthenticatedUser):
 
 @pytest.fixture(name="dataset")
 def dataset_fixture(session: Session, admin_user: AuthenticatedUser):
-    DeviceService(session).create(
-        DeviceCreate(name="inp-device", type="Test"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="inp-facility", type="Test"), user=admin_user
     )
-    shot = ShotService(session).create(
-        ShotCreate(id="inp-shot", device_name="inp-device"), user=admin_user
+    experiment = ExperimentService(session).create(
+        ExperimentCreate(id="inp-experiment", facility_name="inp-facility"),
+        user=admin_user,
     )
     return DatasetService(session).create(
         DatasetCreate(
             name="inp-dataset",
             level=0,
             url="s3://inp",
-            shot_id=shot.id,
-            device_name="inp-device",
+            experiment_id=experiment.id,
+            facility_name="inp-facility",
         ),
         user=admin_user,
     )
@@ -237,8 +238,16 @@ def test_create_activity_with_outputs(
             "activity_type": "analysis",
             "inputs": [dataset.id],
             "outputs": [
-                {"name": "zeta", "device_name": "inp-device", "shot_id": "inp-shot"},
-                {"name": "alpha", "device_name": "inp-device", "shot_id": "inp-shot"},
+                {
+                    "name": "zeta",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
+                },
+                {
+                    "name": "alpha",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
+                },
             ],
         },
         headers=admin_user_token,
@@ -274,8 +283,8 @@ def test_an_output_replaces_an_earlier_version(
             "outputs": [
                 {
                     "name": "inp-dataset",
-                    "device_name": "inp-device",
-                    "shot_id": "inp-shot",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
                     "version": "1",
                     "replaces": [dataset.id],
                 }
@@ -307,8 +316,16 @@ def test_a_refused_output_saves_nothing(
             "source_id": source.id,
             "inputs": [dataset.id],
             "outputs": [
-                {"name": "kept", "device_name": "inp-device", "shot_id": "inp-shot"},
-                {"name": "lost", "device_name": "inp-device", "shot_id": "no-shot"},
+                {
+                    "name": "kept",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
+                },
+                {
+                    "name": "lost",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "no-experiment",
+                },
             ],
         },
         headers=admin_user_token,
@@ -316,20 +333,21 @@ def test_a_refused_output_saves_nothing(
     assert resp.status_code == 404
 
     assert len(session.exec(select(Activity)).all()) == activities
-    on_shot = test_client.get(
-        "/v1/devices/inp-device/shots/inp-shot/datasets", headers=admin_user_token
+    on_experiment = test_client.get(
+        "/v1/facilities/inp-facility/experiments/inp-experiment/datasets",
+        headers=admin_user_token,
     )
-    assert [d["name"] for d in on_shot.json()] == ["inp-dataset"]
+    assert [d["name"] for d in on_experiment.json()] == ["inp-dataset"]
 
 
-def test_two_outputs_cannot_share_a_name_on_a_shot(
+def test_two_outputs_cannot_share_a_name_on_an_experiment(
     test_client: TestClient,
     session: Session,
     source,
     dataset,
     admin_user_token: dict[str, str],
 ):
-    """Outputs of one Activity are told apart by name on a shot, so a repeated
+    """Outputs of one Activity are told apart by name on an experiment, so a repeated
     name is a conflict and nothing is saved."""
     activities = len(session.exec(select(Activity)).all())
 
@@ -338,8 +356,16 @@ def test_two_outputs_cannot_share_a_name_on_a_shot(
         json={
             "source_id": source.id,
             "outputs": [
-                {"name": "efm", "device_name": "inp-device", "shot_id": "inp-shot"},
-                {"name": "efm", "device_name": "inp-device", "shot_id": "inp-shot"},
+                {
+                    "name": "efm",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
+                },
+                {
+                    "name": "efm",
+                    "facility_name": "inp-facility",
+                    "experiment_id": "inp-experiment",
+                },
             ],
         },
         headers=admin_user_token,
@@ -347,10 +373,11 @@ def test_two_outputs_cannot_share_a_name_on_a_shot(
     assert resp.status_code == 409
 
     assert len(session.exec(select(Activity)).all()) == activities
-    on_shot = test_client.get(
-        "/v1/devices/inp-device/shots/inp-shot/datasets", headers=admin_user_token
+    on_experiment = test_client.get(
+        "/v1/facilities/inp-facility/experiments/inp-experiment/datasets",
+        headers=admin_user_token,
     )
-    assert [d["name"] for d in on_shot.json()] == ["inp-dataset"]
+    assert [d["name"] for d in on_experiment.json()] == ["inp-dataset"]
 
 
 def test_activity_input_endpoints(
@@ -496,8 +523,10 @@ def test_run_of_a_restricted_dataset_is_not_public(
     path: str,
 ):
     """Reading an Activity directly is refused, as reading it through its dataset is."""
-    DeviceService(session).create(
-        DeviceCreate(name="sec-device", type="Test", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(
+            name="sec-facility", type="Test", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     activity = ActivityService(session).create(
@@ -510,7 +539,7 @@ def test_run_of_a_restricted_dataset_is_not_public(
         DatasetCreate(
             name="sec-output",
             level=1,
-            device_name="sec-device",
+            facility_name="sec-facility",
             access_level=AccessLevel.RESTRICTED,
             activity_id=activity.id,
         ),
@@ -526,8 +555,10 @@ def test_run_of_a_restricted_dataset_is_not_public(
 def test_activity_of_a_public_dataset_is_public(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="pub-device", type="Test", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(
+            name="pub-facility", type="Test", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     activity = ActivityService(session).create(
@@ -537,7 +568,7 @@ def test_activity_of_a_public_dataset_is_public(
         DatasetCreate(
             name="pub-output",
             level=1,
-            device_name="pub-device",
+            facility_name="pub-facility",
             activity_id=activity.id,
         ),
         user=admin_user,
@@ -579,7 +610,7 @@ def test_activity_with_no_outputs_is_not_public(
     assert response.status_code == 401, response.text
 
 
-def test_device_writer_reads_an_activity_through_a_restricted_output(
+def test_facility_writer_reads_an_activity_through_a_restricted_output(
     test_client: TestClient,
     session: Session,
     admin_user: AuthenticatedUser,
@@ -587,8 +618,8 @@ def test_device_writer_reads_an_activity_through_a_restricted_output(
     log_lines,
 ):
     """The read is recorded as a restricted read of the Activity."""
-    DeviceService(session).create(
-        DeviceCreate(
+    FacilityService(session).create(
+        FacilityCreate(
             name="MAST",
             type="Tokamak",
             access_level=AccessLevel.PUBLIC,
@@ -603,7 +634,7 @@ def test_device_writer_reads_an_activity_through_a_restricted_output(
         DatasetCreate(
             name="mast-output",
             level=1,
-            device_name="MAST",
+            facility_name="MAST",
             access_level=AccessLevel.RESTRICTED,
             activity_id=activity.id,
         ),
@@ -627,20 +658,22 @@ def test_device_writer_reads_an_activity_through_a_restricted_output(
 def test_activity_json_ld_leaves_out_inputs_the_caller_cannot_read(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="ld-device", type="Test", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(
+            name="ld-facility", type="Test", access_level=AccessLevel.PUBLIC
+        ),
         user=admin_user,
     )
     datasets = DatasetService(session)
     open_input = datasets.create(
-        DatasetCreate(name="open-input", level=1, device_name="ld-device"),
+        DatasetCreate(name="open-input", level=1, facility_name="ld-facility"),
         user=admin_user,
     )
     restricted_input = datasets.create(
         DatasetCreate(
             name="restricted-input",
             level=1,
-            device_name="ld-device",
+            facility_name="ld-facility",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,
@@ -657,7 +690,10 @@ def test_activity_json_ld_leaves_out_inputs_the_caller_cannot_read(
         )
     output = datasets.create(
         DatasetCreate(
-            name="ld-output", level=2, device_name="ld-device", activity_id=activity.id
+            name="ld-output",
+            level=2,
+            facility_name="ld-facility",
+            activity_id=activity.id,
         ),
         user=admin_user,
     )

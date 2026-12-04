@@ -155,7 +155,7 @@ def record_restricted_read(
 
 
 def resource_id(key: Sequence[ResourceId]) -> ResourceId:
-    """A primary key as the read audit names it: ``42``, or ``mast/30420`` for a shot."""
+    """A primary key as the read audit names it: ``42``, or ``mast/30420`` for an experiment."""
     return key[0] if len(key) == 1 else "/".join(str(part) for part in key)
 
 

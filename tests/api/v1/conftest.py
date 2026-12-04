@@ -6,15 +6,15 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.coverage import Coverage
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
-DEVICE = "MAST"
-SHOT = "150"
+FACILITY = "MAST"
+EXPERIMENT = "150"
 
 
 @pytest.fixture(name="datasets")
@@ -22,12 +22,16 @@ def datasets_fixture(session: Session) -> DatasetService:
     return DatasetService(session)
 
 
-@pytest.fixture(name="mast_shot")
-def mast_shot_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
-    """Create the MAST device and shot 150."""
-    DeviceService(session).create(DeviceCreate(name=DEVICE, type="Tokamak"), admin_user)
-    ShotService(session).create(
-        ShotCreate(id=SHOT, device_name=DEVICE, shot_at=datetime(2008, 6, 1)),
+@pytest.fixture(name="mast_experiment")
+def mast_experiment_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
+    """Create the MAST facility and experiment 150."""
+    FacilityService(session).create(
+        FacilityCreate(name=FACILITY, type="Tokamak"), admin_user
+    )
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id=EXPERIMENT, facility_name=FACILITY, started_at=datetime(2008, 6, 1)
+        ),
         admin_user,
     )
 
@@ -37,16 +41,16 @@ def make_version_fixture(
     session: Session,
     datasets: DatasetService,
     admin_user: AuthenticatedUser,
-    mast_shot: None,
+    mast_experiment: None,
 ):
-    """Create a public device-level geometry version and commit."""
+    """Create a public facility-level geometry version and commit."""
 
     def make(name: str, roles: list[str], coverage: Coverage):
         version = datasets.create(
             DatasetCreate(
                 name=name,
                 level=0,
-                device_name=DEVICE,
+                facility_name=FACILITY,
                 geometry_roles=roles,
                 applies_to=coverage,
                 access_level=AccessLevel.PUBLIC,
@@ -65,17 +69,17 @@ def make_signal_fixture(
     session: Session,
     datasets: DatasetService,
     admin_user: AuthenticatedUser,
-    mast_shot: None,
+    mast_experiment: None,
 ):
-    """Create a public shot-level signal referencing ``references`` and commit."""
+    """Create a public experiment-level signal referencing ``references`` and commit."""
 
     def make(references: list[str], *, name: str = "Te"):
         signal = datasets.create(
             DatasetCreate(
                 name=name,
                 level=2,
-                device_name=DEVICE,
-                shot_id=SHOT,
+                facility_name=FACILITY,
+                experiment_id=EXPERIMENT,
                 geometry_references=references,
                 access_level=AccessLevel.PUBLIC,
                 url="s3://signals/te.zarr",
@@ -93,16 +97,16 @@ def make_cal_version_fixture(
     session: Session,
     datasets: DatasetService,
     admin_user: AuthenticatedUser,
-    mast_shot: None,
+    mast_experiment: None,
 ):
-    """Create a public device-level calibration version at ``stage`` and commit."""
+    """Create a public facility-level calibration version at ``stage`` and commit."""
 
     def make(name: str, roles: list[str], coverage: Coverage, *, stage: int):
         version = datasets.create(
             DatasetCreate(
                 name=name,
                 level=0,
-                device_name=DEVICE,
+                facility_name=FACILITY,
                 calibration_roles=roles,
                 calibration_stage=stage,
                 applies_to=coverage,
@@ -122,17 +126,17 @@ def make_cal_signal_fixture(
     session: Session,
     datasets: DatasetService,
     admin_user: AuthenticatedUser,
-    mast_shot: None,
+    mast_experiment: None,
 ):
-    """Create a public shot-level signal using calibration ``references`` and commit."""
+    """Create a public experiment-level signal using calibration ``references`` and commit."""
 
     def make(references: list[str], *, name: str = "Te_raw"):
         signal = datasets.create(
             DatasetCreate(
                 name=name,
                 level=0,
-                device_name=DEVICE,
-                shot_id=SHOT,
+                facility_name=FACILITY,
+                experiment_id=EXPERIMENT,
                 calibration_references=references,
                 access_level=AccessLevel.PUBLIC,
                 url="s3://signals/te_raw.zarr",

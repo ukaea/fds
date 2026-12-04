@@ -17,13 +17,13 @@ The global default is **restricted**, so anything not explicitly marked otherwis
 Access levels cascade down the hierarchy. A more specific level overrides a less specific one:
 
 ```
-Device (access_level = public)
-└── Shot (access_level = not set → inherits public)
+Facility (access_level = public)
+└── Experiment (access_level = not set → inherits public)
     ├── Dataset (access_level = not set → inherits public)
     └── Dataset (access_level = restricted → restricted wins)
 ```
 
-This means you can open an entire Device to the public with a single flag while still protecting individual sensitive shots or datasets.
+This means you can open an entire Facility to the public with a single flag while still protecting individual sensitive experiments or datasets.
 
 ## Roles
 
@@ -34,7 +34,7 @@ provider issues, such as `mast-read` or `jet-collab`, listed on the records it o
 
 ### Read and write roles
 
-A Device, Shot, Collection, Dataset or Source lists roles in two fields:
+A Facility, Experiment, Collection, Dataset or Source lists roles in two fields:
 
 | Field | What a listed role allows |
 | --- | --- |
@@ -47,14 +47,14 @@ a token from one of FDS's trusted issuers, which may be anyone at all (see
 parent's, as with `access_level`:
 
 ```
-Device MAST    read_roles: [mast-read]  write_roles: [mast-write]
+Facility MAST    read_roles: [mast-read]  write_roles: [mast-write]
 ├── Source thomson       (uses MAST's lists)
-└── Shot 30421           (uses MAST's lists)
+└── Experiment 30421           (uses MAST's lists)
     └── Dataset efit     read_roles: [mast-read, jet-collab]  (MAST's write_roles)
 ```
 
-With no list anywhere up the chain, only `fds-admin` gets in. Devices, and Sources, Collections
-and Datasets on no device, have no parent, so `fds-admin` creates them, and can then hand one over
+With no list anywhere up the chain, only `fds-admin` gets in. Facilities, and Sources, Collections
+and Datasets on no facility, have no parent, so `fds-admin` creates them, and can then hand one over
 by setting its `write_roles`.
 
 A record's effective `allowed_idps`, when set, lets in only callers whose token comes from one of
@@ -63,11 +63,11 @@ level. `fds-admin` is not limited by it.
 
 Anyone who may write a record may change its `access_level`, `read_roles` and `allowed_idps`. Only
 `fds-admin` sets `write_roles`. Either list, and `allowed_idps`, may be set at any access level: a
-public Device can name the `read_roles` and `allowed_idps` its restricted records inherit.
+public Facility can name the `read_roles` and `allowed_idps` its restricted records inherit.
 
 ### Sources
 
-A Source has no data to hold back, so `embargoed` on a Source, or on the Device it inherits from,
+A Source has no data to hold back, so `embargoed` on a Source, or on the Facility it inherits from,
 reads the same as `public`. Wherever a run names a Source the caller may not read, the Source is
 left out, as the run's unreadable inputs are, and a listing's `source` filter ignores it. Naming a
 Source, or an input Dataset, in an Activity needs read access to it.
@@ -313,14 +313,14 @@ inline under `storage_options`:
 
     ```bash
     curl -s -H "Authorization: Bearer $TOKEN" \
-      "$API/devices/mastu/shots/50000/datasets?name=thomson-raw&include_storage_options=true"
+      "$API/facilities/mastu/experiments/50000/datasets?name=thomson-raw&include_storage_options=true"
     ```
 
 === "Python (requests)"
 
     ```python
     meta = requests.get(
-        f"{API}/devices/mastu/shots/50000/datasets",
+        f"{API}/facilities/mastu/experiments/50000/datasets",
         headers=headers,
         params={"name": "thomson-raw", "include_storage_options": True},
     ).json()[0]
@@ -331,7 +331,7 @@ inline under `storage_options`:
 
     ```python
     meta = httpx2.get(
-        f"{API}/devices/mastu/shots/50000/datasets",
+        f"{API}/facilities/mastu/experiments/50000/datasets",
         headers=headers,
         params={"name": "thomson-raw", "include_storage_options": True},
     ).json()[0]
@@ -342,7 +342,7 @@ inline under `storage_options`:
 
     ```javascript
     const res = await fetch(
-      `${API}/devices/mastu/shots/50000/datasets?name=thomson-raw&include_storage_options=true`,
+      `${API}/facilities/mastu/experiments/50000/datasets?name=thomson-raw&include_storage_options=true`,
       { headers: { Authorization: `Bearer ${TOKEN}` } },
     );
     const [meta] = await res.json();
@@ -372,7 +372,7 @@ credentials cannot cover an unlimited number of objects. An IAM session policy h
 there is a ceiling on how many prefixes a single token can name. For workflows that open many
 datasets at once, `POST /v1/file-access/credentials` vends for a whole set in one request.
 
-The request body selects what to vend for. At least one of `device_name`, `shot_id` and
+The request body selects what to vend for. At least one of `facility_name`, `experiment_id` and
 `data_urls` has to be given: a body naming none of them vends nothing, so that a stray empty
 request cannot ask for the whole catalogue.
 
@@ -381,7 +381,7 @@ request cannot ask for the whole catalogue.
     ```bash
     curl -s -X POST -H "Authorization: Bearer $TOKEN" \
       -H "Content-Type: application/json" \
-      -d '{"device_name": "mast", "shot_id": "30421"}' \
+      -d '{"facility_name": "mast", "experiment_id": "30421"}' \
       "$API/file-access/credentials"
     ```
 
@@ -391,11 +391,11 @@ request cannot ask for the whole catalogue.
     manifest = requests.post(
         f"{API}/file-access/credentials",
         headers=headers,
-        json={"device_name": "mast", "shot_id": "30421"},
+        json={"facility_name": "mast", "experiment_id": "30421"},
     ).json()
     ```
 
-Besides `device_name` and `shot_id`, the body accepts `data_urls` to name specific dataset URLs.
+Besides `facility_name` and `experiment_id`, the body accepts `data_urls` to name specific dataset URLs.
 
 The response is a single `resource_map`, keyed by dataset URL, whose value is the credential for
 that URL:
@@ -441,12 +441,12 @@ raw credential, in the same opener-ready shape the single-dataset path returns.
 ```python
 import requests
 
-# One request covers every dataset on the shot.
+# One request covers every dataset on the experiment.
 resource_map = requests.post(
     f"{API}/file-access/credentials",
     headers=headers,
     params={"include_storage_options": True},
-    json={"device_name": "mast", "shot_id": "30421"},
+    json={"facility_name": "mast", "experiment_id": "30421"},
 ).json()["resource_map"]
 
 url = "s3://mast/level2/shots/30421.zarr/thomson_scattering"

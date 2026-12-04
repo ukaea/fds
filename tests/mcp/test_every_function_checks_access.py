@@ -18,15 +18,15 @@ from fds.main import app
 from fds.mcp.server import mcp
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
-from fds.models.shot import ShotCreate
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from tests.conftest import changes
 from tests.mcp.test_server import mcp_client
 
@@ -52,7 +52,7 @@ ADDRESSES = [str(resource.uri) for resource in RESOURCES] + [
 PROMPT_NAMES = [prompt.name for prompt in PROMPTS]
 
 # Prompts whose text is fixed, so they serve none of the catalogue's records.
-SERVES_NO_RECORDS = ["find_shots"]
+SERVES_NO_RECORDS = ["find_experiments"]
 
 # Each argument a client can ask suggestions for: a prompt's arguments, and the
 # parameters in a resource template's address.
@@ -67,11 +67,11 @@ COMPLETABLE = [
 ]
 
 # What fds-admin is suggested for an argument, from the catalogue below: the
-# device's name, or one of its shots.
+# facility's name, or one of its experiments.
 SUGGESTIONS = {
-    ("find_shots", "device"): "tokamak",
-    ("fds://shots/{device}/{shot}", "device"): "tokamak",
-    ("fds://shots/{device}/{shot}", "shot"): "30420",
+    ("find_experiments", "facility"): "tokamak",
+    ("fds://experiments/{facility}/{experiment}", "facility"): "tokamak",
+    ("fds://experiments/{facility}/{experiment}", "experiment"): "30420",
 }
 
 SUGGESTS_NOTHING = [
@@ -114,14 +114,14 @@ async def prompted(client: Client, name: str, arguments: dict[str, str]) -> str:
 async def suggested(client: Client, name: str, argument: str) -> list[str]:
     """What a client is suggested for an argument of the prompt or resource
     template called ``name``, with nothing typed yet and ``tokamak`` already
-    given for ``device``, as a client sends once it is typed."""
+    given for ``facility``, as a client sends once it is typed."""
     reference: PromptReference | ResourceTemplateReference
     if name in PROMPT_NAMES:
         reference = PromptReference(type="ref/prompt", name=name)
     else:
         reference = ResourceTemplateReference(type="ref/resource", uri=name)
     completion = await client.complete(
-        reference, {"name": argument, "value": ""}, {"device": "tokamak"}
+        reference, {"name": argument, "value": ""}, {"facility": "tokamak"}
     )
     return completion.values
 
@@ -139,14 +139,14 @@ def records_a_restricted_read(lines: list[dict]) -> bool:
 
 @pytest.fixture
 def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, int]:
-    """A restricted device holding the kinds of record the MCP server reads, and
+    """A restricted facility holding the kinds of record the MCP server reads, and
     the ids of its dataset and collection.
 
     Every record mentions the divertor and no argument does, so a result that
     contains "divertor" shows one of these records.
     """
-    DeviceService(session).create(
-        DeviceCreate(
+    FacilityService(session).create(
+        FacilityCreate(
             name="tokamak",
             title="Tokamak, divertor experiments",
             access_level=AccessLevel.RESTRICTED,
@@ -154,26 +154,26 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, int]
         ),
         admin_user,
     )
-    ShotService(session).create(
-        ShotCreate(
+    ExperimentService(session).create(
+        ExperimentCreate(
             id="30420",
-            device_name="tokamak",
+            facility_name="tokamak",
             scientific_metadata=[
                 ScientificProperty(name="configuration", value="divertor")
             ],
         ),
         admin_user,
     )
-    # A second shot without the property, so the shot summary lists it: a
-    # property every shot holds with one value narrows nothing and is left out.
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="tokamak"), admin_user
+    # A second experiment without the property, so the experiment summary lists it: a
+    # property every experiment holds with one value narrows nothing and is left out.
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="tokamak"), admin_user
     )
     dataset = DatasetService(session).create(
         DatasetCreate(
             name="divertor-temperature",
-            device_name="tokamak",
-            shot_id="30420",
+            facility_name="tokamak",
+            experiment_id="30420",
             url="s3://divertor-study/temperature.nc",
             media_type="application/x-netcdf",
         ),
@@ -183,8 +183,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, int]
     collection = CollectionService(session).create(
         CollectionCreate(
             name="divertor-calibration",
-            device_name="tokamak",
-            shot_id="30420",
+            facility_name="tokamak",
+            experiment_id="30420",
             datasets=[dataset.id],
         ),
         admin_user,
@@ -197,11 +197,11 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, int]
 def tool_arguments(catalogue: dict[str, int]) -> dict[str, dict[str, Any]]:
     """The arguments each tool is called with, naming the catalogue's records."""
     return {
-        "list_devices": {},
-        "describe_shot_properties": {"device": "tokamak"},
-        "find_property_values": {"device": "tokamak", "name": "configuration"},
-        "search_shots": {"device": "tokamak"},
-        "get_shot": {"device": "tokamak", "shot": "30420"},
+        "list_facilities": {},
+        "describe_experiment_properties": {"facility": "tokamak"},
+        "find_property_values": {"facility": "tokamak", "name": "configuration"},
+        "search_experiments": {"facility": "tokamak"},
+        "get_experiment": {"facility": "tokamak", "experiment": "30420"},
         "search_datasets": {},
         "get_dataset": {"id": catalogue["dataset"]},
         "search_collections": {},
@@ -215,8 +215,8 @@ def resource_addresses(catalogue: dict[str, int]) -> dict[str, str]:
     """The address each resource is read at, keyed by the address the server
     lists, with any template filled in with the catalogue's records."""
     return {
-        "fds://devices": "fds://devices",
-        "fds://shots/{device}/{shot}": "fds://shots/tokamak/30420",
+        "fds://facilities": "fds://facilities",
+        "fds://experiments/{facility}/{experiment}": "fds://experiments/tokamak/30420",
         "fds://datasets/{id}": f"fds://datasets/{catalogue['dataset']}",
         "fds://collections/{id}": f"fds://collections/{catalogue['collection']}",
     }
@@ -227,7 +227,7 @@ def prompt_arguments(catalogue: dict[str, int]) -> dict[str, dict[str, str]]:
     """The arguments each prompt is asked for with, naming the catalogue's
     records."""
     return {
-        "find_shots": {"device": "tokamak"},
+        "find_experiments": {"facility": "tokamak"},
         "explain_dataset": {"id": str(catalogue["dataset"])},
     }
 

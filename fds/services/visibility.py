@@ -35,20 +35,20 @@ from fds.core.context import (
 )
 from fds.models.collection import Collection
 from fds.models.dataset import Dataset
-from fds.models.device import Device
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import Shot
 from fds.models.source import Source
 from fds.services.exceptions import ForbiddenError
 from fds.services.filters import policy_tuple_clause
 
-type Listed = Device | Shot | Dataset | Collection | Source
+type Listed = Facility | Experiment | Dataset | Collection | Source
 type PolicyTuple = tuple[
     AccessLevel | None, list[str] | None, list[str] | None, list[str] | None
 ]
 
-_SHOT = aliased(Shot)
+_EXPERIMENT = aliased(Experiment)
 
 
 @dataclass(frozen=True)
@@ -58,31 +58,31 @@ class _Columns:
     table: str
     key: tuple[Any, ...]
     policy: tuple[Any, Any, Any, Any]
-    device_name: Any | None = None
-    shot_id: Any | None = None
+    facility_name: Any | None = None
+    experiment_id: Any | None = None
 
 
 _COLUMNS: dict[type, _Columns] = {
-    Device: _Columns(
-        "device",
-        (col(Device.id),),
+    Facility: _Columns(
+        "facility",
+        (col(Facility.id),),
         (
-            col(Device.access_level),
-            col(Device.read_roles),
-            col(Device.write_roles),
-            col(Device.allowed_idps),
+            col(Facility.access_level),
+            col(Facility.read_roles),
+            col(Facility.write_roles),
+            col(Facility.allowed_idps),
         ),
     ),
-    Shot: _Columns(
-        "shot",
-        (col(Shot.device_name), col(Shot.id)),
+    Experiment: _Columns(
+        "experiment",
+        (col(Experiment.facility_name), col(Experiment.id)),
         (
-            col(Shot.access_level),
-            col(Shot.read_roles),
-            col(Shot.write_roles),
-            col(Shot.allowed_idps),
+            col(Experiment.access_level),
+            col(Experiment.read_roles),
+            col(Experiment.write_roles),
+            col(Experiment.allowed_idps),
         ),
-        device_name=col(Shot.device_name),
+        facility_name=col(Experiment.facility_name),
     ),
     Dataset: _Columns(
         "dataset",
@@ -93,8 +93,8 @@ _COLUMNS: dict[type, _Columns] = {
             col(Dataset.write_roles),
             col(Dataset.allowed_idps),
         ),
-        device_name=col(Dataset.device_name),
-        shot_id=col(Dataset.shot_id),
+        facility_name=col(Dataset.facility_name),
+        experiment_id=col(Dataset.experiment_id),
     ),
     Collection: _Columns(
         "collection",
@@ -105,8 +105,8 @@ _COLUMNS: dict[type, _Columns] = {
             col(Collection.write_roles),
             col(Collection.allowed_idps),
         ),
-        device_name=col(Collection.device_name),
-        shot_id=col(Collection.shot_id),
+        facility_name=col(Collection.facility_name),
+        experiment_id=col(Collection.experiment_id),
     ),
     Source: _Columns(
         "source",
@@ -117,10 +117,10 @@ _COLUMNS: dict[type, _Columns] = {
             col(Source.write_roles),
             col(Source.allowed_idps),
         ),
-        # A Source links to its device by id, so its device's name is looked up.
-        device_name=(
-            select(Device.name)
-            .where(col(Device.id) == col(Source.device_id))
+        # A Source links to its facility by id, so its facility's name is looked up.
+        facility_name=(
+            select(Facility.name)
+            .where(col(Facility.id) == col(Source.facility_id))
             .scalar_subquery()
         ),
     ),
@@ -129,11 +129,11 @@ _COLUMNS: dict[type, _Columns] = {
 
 @dataclass(frozen=True)
 class _Combination:
-    """One distinct policy among a listing's rows, with the shot policy it inherits."""
+    """One distinct policy among a listing's rows, with the experiment policy it inherits."""
 
     own: PolicyTuple
-    device_name: str | None
-    shot: PolicyTuple | None
+    facility_name: str | None
+    experiment: PolicyTuple | None
 
 
 def readable_clause(
@@ -323,13 +323,15 @@ def _readable(
     """A clause for each policy in ``scope`` that ``user`` may read, with the policy."""
     columns = _COLUMNS[model]
     combinations = _combinations(session, model, columns, scope)
-    names = {c.device_name for c in combinations} - {None}
-    devices = session.exec(select(Device).where(col(Device.name).in_(names))).all()
-    device_policies = {d.name: get_effective_policy(d, session) for d in devices}
+    names = {c.facility_name for c in combinations} - {None}
+    facilities = session.exec(
+        select(Facility).where(col(Facility.name).in_(names))
+    ).all()
+    facility_policies = {d.name: get_effective_policy(d, session) for d in facilities}
 
     readable = []
     for combination in combinations:
-        policy = _policy(combination, device_policies)
+        policy = _policy(combination, facility_policies)
         if read_denial(policy, user) is None:
             readable.append((_matching(columns, combination), policy))
     return readable
@@ -349,22 +351,22 @@ def _combinations(
         "write_roles": write_roles,
         "idps": idps,
     }
-    if columns.device_name is not None:
-        fields["device_name"] = columns.device_name
-    if columns.shot_id is not None:
+    if columns.facility_name is not None:
+        fields["facility_name"] = columns.facility_name
+    if columns.experiment_id is not None:
         fields |= {
-            "in_shot": columns.shot_id.is_not(None),
-            "shot_level": _SHOT.access_level,
-            "shot_read_roles": _SHOT.read_roles,
-            "shot_write_roles": _SHOT.write_roles,
-            "shot_idps": _SHOT.allowed_idps,
+            "in_experiment": columns.experiment_id.is_not(None),
+            "experiment_level": _EXPERIMENT.access_level,
+            "experiment_read_roles": _EXPERIMENT.read_roles,
+            "experiment_write_roles": _EXPERIMENT.write_roles,
+            "experiment_idps": _EXPERIMENT.allowed_idps,
         }
 
     statement = select(
         *(field.label(name) for name, field in fields.items())
     ).select_from(model)
-    if columns.shot_id is not None:
-        statement = statement.outerjoin(_SHOT, _shot_of(columns))
+    if columns.experiment_id is not None:
+        statement = statement.outerjoin(_EXPERIMENT, _experiment_of(columns))
     in_scope = tuple_(*columns.key).in_(
         scope.with_only_columns(*columns.key).order_by(None)
     )
@@ -373,15 +375,15 @@ def _combinations(
     return [
         _Combination(
             own=(row.level, row.read_roles, row.write_roles, row.idps),
-            device_name=getattr(row, "device_name", None),
-            shot=(
+            facility_name=getattr(row, "facility_name", None),
+            experiment=(
                 (
-                    row.shot_level,
-                    row.shot_read_roles,
-                    row.shot_write_roles,
-                    row.shot_idps,
+                    row.experiment_level,
+                    row.experiment_read_roles,
+                    row.experiment_write_roles,
+                    row.experiment_idps,
                 )
-                if getattr(row, "in_shot", False)
+                if getattr(row, "in_experiment", False)
                 else None
             ),
         )
@@ -390,39 +392,42 @@ def _combinations(
 
 
 def _policy(
-    combination: _Combination, device_policies: dict[str, EffectivePolicy]
+    combination: _Combination, facility_policies: dict[str, EffectivePolicy]
 ) -> EffectivePolicy:
-    parent = device_policies.get(combination.device_name or "", NO_PARENT)
-    if combination.shot is not None:
-        parent = resolve_policy(*combination.shot, parent)
+    parent = facility_policies.get(combination.facility_name or "", NO_PARENT)
+    if combination.experiment is not None:
+        parent = resolve_policy(*combination.experiment, parent)
     return resolve_policy(*combination.own, parent)
 
 
 def _matching(columns: _Columns, combination: _Combination) -> ColumnElement[bool]:
     """The rows holding ``combination``'s policy."""
     clauses = [policy_tuple_clause(columns.policy, combination.own)]
-    if columns.device_name is not None:
+    if columns.facility_name is not None:
         clauses.append(
-            columns.device_name.is_(None)
-            if combination.device_name is None
-            else columns.device_name == combination.device_name
+            columns.facility_name.is_(None)
+            if combination.facility_name is None
+            else columns.facility_name == combination.facility_name
         )
-    if columns.shot_id is not None:
-        if combination.shot is None:
-            clauses.append(columns.shot_id.is_(None))
+    if columns.experiment_id is not None:
+        if combination.experiment is None:
+            clauses.append(columns.experiment_id.is_(None))
         else:
-            shot_policy = policy_tuple_clause(
+            experiment_policy = policy_tuple_clause(
                 (
-                    _SHOT.access_level,
-                    _SHOT.read_roles,
-                    _SHOT.write_roles,
-                    _SHOT.allowed_idps,
+                    _EXPERIMENT.access_level,
+                    _EXPERIMENT.read_roles,
+                    _EXPERIMENT.write_roles,
+                    _EXPERIMENT.allowed_idps,
                 ),
-                combination.shot,
+                combination.experiment,
             )
-            clauses.append(exists().where(_shot_of(columns), shot_policy))
+            clauses.append(exists().where(_experiment_of(columns), experiment_policy))
     return and_(*clauses)
 
 
-def _shot_of(columns: _Columns) -> ColumnElement[bool]:
-    return and_(_SHOT.device_name == columns.device_name, _SHOT.id == columns.shot_id)
+def _experiment_of(columns: _Columns) -> ColumnElement[bool]:
+    return and_(
+        _EXPERIMENT.facility_name == columns.facility_name,
+        _EXPERIMENT.id == columns.experiment_id,
+    )

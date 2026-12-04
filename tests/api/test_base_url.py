@@ -25,7 +25,7 @@ def _forget_previous_warnings():
 def test_direct_request_is_named_after_itself(test_client, log_lines):
     """Development: nothing in front, so the caller's view is the right answer."""
     response = test_client.get(
-        "/devices/mast", headers={"Accept": "application/ld+json"}
+        "/facilities/mast", headers={"Accept": "application/ld+json"}
     )
 
     assert response.status_code in (200, 404)
@@ -35,7 +35,7 @@ def test_direct_request_is_named_after_itself(test_client, log_lines):
 def test_untrusted_forwarded_request_warns(test_client, log_lines):
     """A proxy said the request began as HTTPS, and we did not believe it."""
     test_client.get(
-        "/devices/mast",
+        "/facilities/mast",
         headers={"Accept": "application/ld+json", "X-Forwarded-Proto": "https"},
     )
 
@@ -49,7 +49,7 @@ def test_untrusted_forwarded_request_warns(test_client, log_lines):
 
 def test_the_warning_is_not_repeated(test_client, log_lines):
     for _ in range(3):
-        test_client.get("/devices/mast", headers={"X-Forwarded-Proto": "https"})
+        test_client.get("/facilities/mast", headers={"X-Forwarded-Proto": "https"})
 
     warnings = [line for line in log_lines() if "base_guessed" in line.get("event", "")]
     assert len(warnings) == 1
@@ -58,7 +58,7 @@ def test_the_warning_is_not_repeated(test_client, log_lines):
 def test_a_configured_address_silences_the_guess(test_client, log_lines, monkeypatch):
     monkeypatch.setattr(config, "base_url", "https://fds.example.org")
 
-    test_client.get("/devices/mast", headers={"X-Forwarded-Proto": "https"})
+    test_client.get("/facilities/mast", headers={"X-Forwarded-Proto": "https"})
 
     assert not [line for line in log_lines() if "base_guessed" in line.get("event", "")]
 
@@ -84,20 +84,20 @@ def test_every_route_publishes_the_same_name(test_client, monkeypatch, session):
     consistent.
     """
     from fds.auth.security import AuthenticatedUser
-    from fds.models.device import DeviceCreate
+    from fds.models.facility import FacilityCreate
     from fds.models.policy import AccessLevel
-    from fds.services.device_service import DeviceService
+    from fds.services.facility_service import FacilityService
 
     monkeypatch.setattr(config, "base_url", "https://fds.example.org")
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
-    DeviceService(session).create(
-        DeviceCreate(name="agree", type="tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="agree", type="tokamak", access_level=AccessLevel.PUBLIC),
         admin,
     )
 
     ld = {"Accept": "application/ld+json"}
-    by_identifier = resource(test_client.get("/devices/agree", headers=ld).json())
-    by_api = resource(test_client.get("/v1/devices/agree", headers=ld).json())
+    by_identifier = resource(test_client.get("/facilities/agree", headers=ld).json())
+    by_api = resource(test_client.get("/v1/facilities/agree", headers=ld).json())
 
-    assert by_identifier["@id"] == "https://fds.example.org/devices/agree"
+    assert by_identifier["@id"] == "https://fds.example.org/facilities/agree"
     assert by_api["@id"] == by_identifier["@id"]

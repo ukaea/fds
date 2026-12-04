@@ -20,7 +20,7 @@ from fds.auth.access_control import (
 )
 from fds.auth.permissions import check_sets_write_roles
 from fds.core.context import ReadTier
-from fds.core.naming import normalise_device_name
+from fds.core.naming import normalise_facility_name
 from fds.models.activity import Activity, ActivityType
 from fds.models.available_properties import AvailableProperties
 from fds.models.collection import (
@@ -33,9 +33,9 @@ from fds.models.collection import (
     CollectionUpdate,
 )
 from fds.models.dataset import Dataset, DatasetRead
-from fds.models.device import Device
+from fds.models.facility import Facility
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
-from fds.models.scope import CatalogueScope, DeviceScope
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.services import replacements
 from fds.services.activity_summaries import activity_summaries
 from fds.services.available_properties import (
@@ -50,24 +50,24 @@ from fds.services.dataset_service import (
 )
 from fds.services.exceptions import (
     ConflictError,
-    DeviceNotFoundError,
+    FacilityNotFoundError,
     FDSValidationError,
     ForbiddenError,
     ResourceNotFoundError,
 )
+from fds.services.experiment_service import ExperimentService
 from fds.services.filters import (
     activity_clauses,
+    experiment_id_prefix_clauses,
     property_clauses,
     property_conditions,
     scope_clauses,
-    shot_id_prefix_clauses,
 )
 from fds.services.jsonld import (
     collection_node,
     generate_context,
     map_collection_to_dcat,
 )
-from fds.services.shot_service import ShotService
 from fds.services.source_service import (
     readable_activity_sources,
     readable_source_clause,
@@ -89,9 +89,9 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
     """Service for managing Collections (``dcat:Catalog``).
 
     Handles CRUD operations, dataset membership, child-collection nesting, and
-    access control for Collections at all three scope levels (Global, Device,
-    Shot). Access control mirrors ``DatasetService``: each Collection inherits
-    its effective policy from the enclosing Shot → Device hierarchy when no
+    access control for Collections at all three scope levels (Global, Facility,
+    Experiment). Access control mirrors ``DatasetService``: each Collection inherits
+    its effective policy from the enclosing Experiment → Facility hierarchy when no
     explicit ``access_level`` is set.
     """
 
@@ -100,33 +100,35 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         super().__init__(model=Collection, session=session)
 
     def create(self, obj_in: CollectionCreate, user: AuthenticatedUser) -> Collection:
-        """Create a new Collection at Global, Device, or Shot scope.
+        """Create a new Collection at Global, Facility, or Experiment scope.
 
-        Validates the issuer list, verifies the referenced Shot/Device
+        Validates the issuer list, verifies the referenced Experiment/Facility
         exists, checks for name collisions within the scope, and enforces
-        the write roles of the Shot or Device it goes on; a Global Collection
+        the write roles of the Experiment or Facility it goes on; a Global Collection
         needs fds-admin. Naming an Activity needs write access to it, and each
         Dataset named in ``datasets`` needs read access.
         """
         # 0. Validate the issuer list before any DB work
         validate_allowed_idps(obj_in.allowed_idps)
-        obj_in.device_name = normalise_device_name(obj_in.device_name)
+        obj_in.facility_name = normalise_facility_name(obj_in.facility_name)
 
         # 1. Determine and validate context
-        if obj_in.shot_id:
-            if not obj_in.device_name:
+        if obj_in.experiment_id:
+            if not obj_in.facility_name:
                 raise FDSValidationError(
-                    "device_name is required when specifying a shot_id"
+                    "facility_name is required when specifying an experiment_id"
                 )
-            shot_service = ShotService(self.session)
-            shot = shot_service.get((obj_in.device_name, obj_in.shot_id))
-            if not shot:
+            experiment_service = ExperimentService(self.session)
+            experiment = experiment_service.get(
+                (obj_in.facility_name, obj_in.experiment_id)
+            )
+            if not experiment:
                 raise ResourceNotFoundError(
-                    f"Shot {obj_in.shot_id} not found for device {obj_in.device_name}"
+                    f"Experiment {obj_in.experiment_id} not found for facility {obj_in.facility_name}"
                 )
-        elif obj_in.device_name:
-            self._require_device(obj_in.device_name)
-        check_create(self.session, user, obj_in.device_name, obj_in.shot_id)
+        elif obj_in.facility_name:
+            self._require_facility(obj_in.facility_name)
+        check_create(self.session, user, obj_in.facility_name, obj_in.experiment_id)
         check_sets_write_roles(user, obj_in.write_roles)
         if obj_in.activity_id is not None:
             check_activity_write(self.session, user, obj_in.activity_id)
@@ -134,8 +136,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         # 2. Check for name collisions within scope
         existing = self.get_by_name_in_context(
             name=obj_in.name,
-            device_name=obj_in.device_name,
-            shot_id=obj_in.shot_id,
+            facility_name=obj_in.facility_name,
+            experiment_id=obj_in.experiment_id,
             user=user,
         )
         if existing:
@@ -148,8 +150,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             Collection,
             CollectionReplacement,
             obj_in.replaces,
-            device_name=obj_in.device_name,
-            shot_id=obj_in.shot_id,
+            facility_name=obj_in.facility_name,
+            experiment_id=obj_in.experiment_id,
         )
         members = sorted(set(obj_in.datasets))
         self._require_readable_datasets(members, user)
@@ -187,22 +189,22 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         """Partially update a Collection by internal ID.
 
         Enforces write authorization based on the Collection's existing scope.
-        Rejects attempts to move the Collection between device or shot contexts.
+        Rejects attempts to move the Collection between facility or experiment contexts.
         Re-validates policy fields using the merged (existing + incoming) state
         to catch invariant violations introduced by partial updates.
         """
         db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
 
-        if obj_in.device_name is not None:
-            obj_in.device_name = normalise_device_name(obj_in.device_name)
+        if obj_in.facility_name is not None:
+            obj_in.facility_name = normalise_facility_name(obj_in.facility_name)
 
         # Prevent context moves
         sent = obj_in.model_fields_set
-        if "device_name" in sent and obj_in.device_name != db_obj.device_name:
-            raise ForbiddenError("Cannot move a Collection between device contexts")
-        if "shot_id" in sent and obj_in.shot_id != db_obj.shot_id:
-            raise ForbiddenError("Cannot move a Collection between shots")
+        if "facility_name" in sent and obj_in.facility_name != db_obj.facility_name:
+            raise ForbiddenError("Cannot move a Collection between facility contexts")
+        if "experiment_id" in sent and obj_in.experiment_id != db_obj.experiment_id:
+            raise ForbiddenError("Cannot move a Collection between experiments")
 
         # Validate the merged policy state
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -220,9 +222,10 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         duplicate = select(Collection).where(
             Collection.id != id,
             Collection.name == name,
-            Collection.device_name
-            == update_data.get("device_name", db_obj.device_name),
-            Collection.shot_id == update_data.get("shot_id", db_obj.shot_id),
+            Collection.facility_name
+            == update_data.get("facility_name", db_obj.facility_name),
+            Collection.experiment_id
+            == update_data.get("experiment_id", db_obj.experiment_id),
         )
         if self.session.exec(duplicate).first() is not None:
             raise ConflictError(f"Collection '{name}' already exists in this context")
@@ -238,8 +241,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
                 Collection,
                 CollectionReplacement,
                 wanted,
-                device_name=db_obj.device_name,
-                shot_id=db_obj.shot_id,
+                facility_name=db_obj.facility_name,
+                experiment_id=db_obj.experiment_id,
                 record_id=db_obj.id,
             )
             replacements.write_replaces(
@@ -290,22 +293,22 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         for dataset, policy in zip(datasets, policies, strict=True):
             check_read_with_policy(dataset, policy, user, ReadTier.READ)
 
-    def _require_device(self, device_name: str) -> None:
-        name = normalise_device_name(device_name)
-        if not self.session.exec(select(Device).where(Device.name == name)).first():
-            raise DeviceNotFoundError(f"Device '{device_name}' not found")
+    def _require_facility(self, facility_name: str) -> None:
+        name = normalise_facility_name(facility_name)
+        if not self.session.exec(select(Facility).where(Facility.name == name)).first():
+            raise FacilityNotFoundError(f"Facility '{facility_name}' not found")
 
     def _listing_clauses(
         self,
         *,
-        device_name: str | None = None,
-        shot_id: str | None = None,
-        scope: CatalogueScope | DeviceScope = CatalogueScope.ALL,
+        facility_name: str | None = None,
+        experiment_id: str | None = None,
+        scope: CatalogueScope | FacilityScope = CatalogueScope.ALL,
         name: str | None = None,
         properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         activity_id: int | None = None,
         include_replaced: bool = False,
         user: AuthenticatedUser,
@@ -318,19 +321,21 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         it, unless ``include_replaced``.
         """
         clauses = scope_clauses(
-            col(Collection.device_name), col(Collection.shot_id), scope
+            col(Collection.facility_name), col(Collection.experiment_id), scope
         )
-        if device_name is not None:
+        if facility_name is not None:
             clauses.append(
-                col(Collection.device_name) == normalise_device_name(device_name)
+                col(Collection.facility_name) == normalise_facility_name(facility_name)
             )
-        if shot_id is not None:
-            clauses.append(col(Collection.shot_id) == shot_id)
+        if experiment_id is not None:
+            clauses.append(col(Collection.experiment_id) == experiment_id)
         if name is not None:
             clauses.append(col(Collection.name) == name)
         return [
             *clauses,
-            *shot_id_prefix_clauses(col(Collection.shot_id), shot_id_prefix),
+            *experiment_id_prefix_clauses(
+                col(Collection.experiment_id), experiment_id_prefix
+            ),
             *property_clauses(Collection, properties),
             *activity_clauses(
                 col(Collection.activity_id),
@@ -373,15 +378,15 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         activity_id: int | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Collection]:
         """Return every Collection, filtered by access level.
 
         ``scope`` picks one kind: ``GLOBAL`` for the collections attached to no
-        device, ``DEVICE`` for those attached to a device but not to a shot,
-        ``SHOT`` for those attached to a shot.
+        facility, ``FACILITY`` for those attached to a facility but not to an experiment,
+        ``EXPERIMENT`` for those attached to an experiment.
         """
         clauses = self._listing_clauses(
             scope=scope,
@@ -390,7 +395,7 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
             activity_type=activity_type,
             source=source,
             activity_id=activity_id,
-            shot_id_prefix=shot_id_prefix,
+            experiment_id_prefix=experiment_id_prefix,
             include_replaced=include_replaced,
             user=user,
         )
@@ -400,13 +405,13 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         self,
         user: AuthenticatedUser = ANONYMOUS_USER,
         *,
-        device_name: str | None = None,
-        scope: CatalogueScope | DeviceScope = CatalogueScope.ALL,
+        facility_name: str | None = None,
+        scope: CatalogueScope | FacilityScope = CatalogueScope.ALL,
         name: str | None = None,
         properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         activity_id: int | None = None,
         include_replaced: bool = False,
         max_values: int = DEFAULT_MAX_VALUES,
@@ -415,20 +420,20 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         """The properties the matching collections carry, for building a filter.
 
         Takes the same filters as the listing, so ``total`` counts the matching
-        collections this caller may read. With ``device_name`` it summarises that
-        device's listing, without it the root listing.
+        collections this caller may read. With ``facility_name`` it summarises that
+        facility's listing, without it the root listing.
         """
-        if device_name is not None:
-            self._require_device(device_name)
+        if facility_name is not None:
+            self._require_facility(facility_name)
         where = self._listing_clauses(
-            device_name=device_name,
+            facility_name=facility_name,
             scope=scope,
             name=name,
             properties=properties,
             activity_type=activity_type,
             source=source,
             activity_id=activity_id,
-            shot_id_prefix=shot_id_prefix,
+            experiment_id_prefix=experiment_id_prefix,
             include_replaced=include_replaced,
             user=user,
         )
@@ -450,8 +455,8 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         self,
         name: str,
         user: AuthenticatedUser = ANONYMOUS_USER,
-        device_name: str | None = None,
-        shot_id: str | None = None,
+        facility_name: str | None = None,
+        experiment_id: str | None = None,
     ) -> Collection | None:
         """Retrieve a Collection by name within its scope, enforcing read access.
 
@@ -460,53 +465,53 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         """
         statement = select(Collection).where(
             Collection.name == name,
-            Collection.device_name == normalise_device_name(device_name),
-            Collection.shot_id == shot_id,
+            Collection.facility_name == normalise_facility_name(facility_name),
+            Collection.experiment_id == experiment_id,
         )
         collection = self.session.exec(statement).first()
         if collection:
             check_read(collection, self.session, user)
         return collection
 
-    def get_collections_for_device(
+    def get_collections_for_facility(
         self,
-        device_name: str,
+        facility_name: str,
         user: AuthenticatedUser = ANONYMOUS_USER,
-        scope: DeviceScope = DeviceScope.ALL,
+        scope: FacilityScope = FacilityScope.ALL,
         offset: int = 0,
         limit: int = 100,
         name: str | None = None,
         properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         activity_id: int | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Collection]:
-        """Return a device's Collections, filtered by access level.
+        """Return a facility's Collections, filtered by access level.
 
-        These are the collections attached to the device as a whole and those
-        attached to its shots. ``scope`` picks one of the two: ``DEVICE`` or
-        ``SHOT``.
+        These are the collections attached to the facility as a whole and those
+        attached to its experiments. ``scope`` picks one of the two: ``FACILITY`` or
+        ``EXPERIMENT``.
         """
         clauses = self._listing_clauses(
-            device_name=device_name,
+            facility_name=facility_name,
             scope=scope,
             name=name,
             properties=properties,
             activity_type=activity_type,
             source=source,
             activity_id=activity_id,
-            shot_id_prefix=shot_id_prefix,
+            experiment_id_prefix=experiment_id_prefix,
             include_replaced=include_replaced,
             user=user,
         )
         return self._page(clauses, user, offset, limit)
 
-    def get_collections_for_shot(
+    def get_collections_for_experiment(
         self,
-        shot_id: str,
-        device_name: str,
+        experiment_id: str,
+        facility_name: str,
         user: AuthenticatedUser = ANONYMOUS_USER,
         offset: int = 0,
         limit: int = 100,
@@ -517,10 +522,10 @@ class CollectionService(BaseService[Collection, CollectionCreate, CollectionUpda
         activity_id: int | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Collection]:
-        """Return all Collections scoped to a specific shot, filtered by access."""
+        """Return all Collections scoped to a specific experiment, filtered by access."""
         clauses = self._listing_clauses(
-            device_name=device_name,
-            shot_id=shot_id,
+            facility_name=facility_name,
+            experiment_id=experiment_id,
             name=name,
             properties=properties,
             activity_type=activity_type,

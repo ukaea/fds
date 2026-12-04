@@ -5,7 +5,7 @@ from sqlmodel import Session, col, select
 
 from fds.models.coverage import Coverage
 from fds.models.dataset import Dataset
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
 from fds.services.coverage import CoverageMatcher, as_coverage
 from fds.services.exceptions import FDSValidationError
 
@@ -40,8 +40,8 @@ REFERENCE_KINDS: list[ReferenceKind] = [GEOMETRY, CALIBRATION]
 class ReferenceService:
     """Resolution and write-validation for one :class:`ReferenceKind`.
 
-    Handles the reference kinds (geometry, calibration): device-level *versions*
-    discovered by a signal's role reference and selected per shot by coverage.
+    Handles the reference kinds (geometry, calibration): facility-level *versions*
+    discovered by a signal's role reference and selected per experiment by coverage.
     """
 
     def __init__(self, session: Session, kind: ReferenceKind) -> None:
@@ -51,20 +51,20 @@ class ReferenceService:
         self._loaded: dict[str | None, list[Dataset]] = {}
         self._to_load: set[str] = set()
 
-    def load(self, device_names: Iterable[str]) -> None:
-        """Have the first resolution on any of ``device_names`` look up the
+    def load(self, facility_names: Iterable[str]) -> None:
+        """Have the first resolution on any of ``facility_names`` look up the
         versions of them all, and their range endpoints, in one query each."""
-        self._to_load |= set(device_names) - self._loaded.keys()
+        self._to_load |= set(facility_names) - self._loaded.keys()
 
     def _load_versions(self) -> None:
         names, self._to_load = self._to_load, set()
         statement = select(Dataset).where(
-            col(Dataset.device_name).in_(names), col(Dataset.shot_id).is_(None)
+            col(Dataset.facility_name).in_(names), col(Dataset.experiment_id).is_(None)
         )
         versions = [v for v in self.session.exec(statement).all() if self._roles(v)]
         self._loaded |= {name: [] for name in names}
         for version in versions:
-            self._loaded[version.device_name].append(version)
+            self._loaded[version.facility_name].append(version)
         self.coverage.load(versions)
 
     def _roles(self, dataset: Dataset) -> list[str]:
@@ -85,99 +85,105 @@ class ReferenceService:
 
     def _one_version_rule(self) -> str:
         if self.kind.order_attr is None:
-            return "every shot must resolve to exactly one version."
-        return "every shot must resolve to exactly one version per stage."
+            return "every experiment must resolve to exactly one version."
+        return "every experiment must resolve to exactly one version per stage."
 
     def _covering(
-        self, versions: list[Dataset], role: str, shot: Shot
+        self, versions: list[Dataset], role: str, experiment: Experiment
     ) -> list[Dataset]:
-        """Versions that provide ``role`` and cover ``shot``, ordered by the
+        """Versions that provide ``role`` and cover ``experiment``, ordered by the
         kind's stage (ascending) when it has one."""
         matches = [
             version
             for version in versions
             if role in self._roles(version)
-            and self.coverage.covers_version(version, shot)
+            and self.coverage.covers_version(version, experiment)
         ]
         if self.kind.order_attr is not None:
             matches.sort(key=lambda version: self._order_key(version) or 0)
         return matches
 
-    def resolve(self, shot: Shot, roles: list[str]) -> dict[str, Dataset | None]:
-        """Map each role to the single version covering ``shot``, or ``None``.
-        Only versions of the shot's own device are candidates. For an ordered
+    def resolve(
+        self, experiment: Experiment, roles: list[str]
+    ) -> dict[str, Dataset | None]:
+        """Map each role to the single version covering ``experiment``, or ``None``.
+        Only versions of the experiment's own facility are candidates. For an ordered
         kind this is the earliest stage; use :meth:`resolve_chain` for the chain."""
-        versions = self._scope_versions(shot.device_name)
+        versions = self._scope_versions(experiment.facility_name)
         return {
-            role: next(iter(self._covering(versions, role, shot)), None)
+            role: next(iter(self._covering(versions, role, experiment)), None)
             for role in roles
         }
 
-    def resolve_chain(self, shot: Shot, roles: list[str]) -> dict[str, list[Dataset]]:
-        """Map each role to the ordered chain of versions covering ``shot`` (by
+    def resolve_chain(
+        self, experiment: Experiment, roles: list[str]
+    ) -> dict[str, list[Dataset]]:
+        """Map each role to the ordered chain of versions covering ``experiment`` (by
         ascending stage); an empty list when none apply."""
-        versions = self._scope_versions(shot.device_name)
-        return {role: self._covering(versions, role, shot) for role in roles}
+        versions = self._scope_versions(experiment.facility_name)
+        return {role: self._covering(versions, role, experiment) for role in roles}
 
-    def resolve_references(self, dataset: Dataset, shot: Shot) -> list[Dataset]:
+    def resolve_references(
+        self, dataset: Dataset, experiment: Experiment
+    ) -> list[Dataset]:
         """The versions ``dataset``'s references of this kind resolve to at
-        ``shot``, in reference order; for an ordered kind, each role's whole
+        ``experiment``, in reference order; for an ordered kind, each role's whole
         chain."""
         references = getattr(dataset, self.kind.references_attr)
         if not references:
             return []
         if self.kind.order_attr is not None:
-            chains = self.resolve_chain(shot, references)
+            chains = self.resolve_chain(experiment, references)
             return [version for role in references for version in chains[role]]
-        resolved = self.resolve(shot, references)
+        resolved = self.resolve(experiment, references)
         return [
             version for role in references if (version := resolved[role]) is not None
         ]
 
     def validate_new_version(
         self,
-        device_name: str | None,
+        facility_name: str | None,
         roles: list[str] | None,
         applies_to: Coverage | None,
         order: int | None = None,
         references: list[str] | None = None,
-        shot_id: str | None = None,
+        experiment_id: str | None = None,
         exclude_id: int | None = None,
     ) -> None:
         """Enforce this kind's write rules on a dataset.
 
-        Reference data (``roles`` or ``references``) requires a device; a version
-        (``roles``) must be device-level (no ``shot_id``). A version is also
+        Reference data (``roles`` or ``references``) requires a facility; a version
+        (``roles``) must be facility-level (no ``experiment_id``). A version is also
         checked for range-endpoint integrity and per-``(role, order)`` non-overlap
-        with the device's other versions; for a single-stage kind ``order`` is
+        with the facility's other versions; for a single-stage kind ``order`` is
         ``None`` and the check is simply per-role. ``exclude_id`` omits the
         dataset itself when re-validating.
         """
-        if (roles or references) and device_name is None:
+        if (roles or references) and facility_name is None:
             raise FDSValidationError(
                 f"{self.kind.name.capitalize()} data ({self.kind.roles_attr} / "
-                f"{self.kind.references_attr}) requires a device: a global dataset "
-                f"cannot host or reference it, since resolution is per-shot and "
-                f"shots are device-scoped."
+                f"{self.kind.references_attr}) requires a facility: a global dataset "
+                f"cannot host or reference it, since resolution is per-experiment and "
+                f"experiments are facility-scoped."
             )
-        if roles and shot_id is not None:
+        if roles and experiment_id is not None:
             raise FDSValidationError(
                 f"A {self.kind.name} version ({self.kind.roles_attr}) must be a "
-                f"device-level dataset with no shot_id: reference data is "
-                f"device-level bulk data shared across shots."
+                f"facility-level dataset with no experiment_id: reference data is "
+                f"facility-level bulk data shared across experiments."
             )
         if not roles:
             return
         coverage = as_coverage(applies_to)
         existing = [
             version
-            for version in self._scope_versions(device_name)
+            for version in self._scope_versions(facility_name)
             if version.id != exclude_id
         ]
         self.coverage.load_for_overlap(
-            device_name, [coverage, *(as_coverage(v.applies_to) for v in existing)]
+            facility_name, [coverage, *(as_coverage(v.applies_to) for v in existing)]
         )
-        self._check_reference_integrity(device_name, coverage)
+        self._check_reference_integrity(facility_name, coverage)
 
         for role in roles:
             for other in existing:
@@ -186,7 +192,7 @@ class ReferenceService:
                 if self._order_key(other) != order:
                     continue
                 if self.coverage.overlaps(
-                    device_name, coverage, as_coverage(other.applies_to)
+                    facility_name, coverage, as_coverage(other.applies_to)
                 ):
                     raise FDSValidationError(
                         f"{self.kind.name.capitalize()} coverage for "
@@ -194,15 +200,15 @@ class ReferenceService:
                         f"version (dataset id={other.id}); {self._one_version_rule()}"
                     )
 
-    def validate_device_coverage(self, device_name: str) -> None:
-        """Re-check integrity and per-role non-overlap across a device's versions."""
-        versions = self._scope_versions(device_name)
+    def validate_facility_coverage(self, facility_name: str) -> None:
+        """Re-check integrity and per-role non-overlap across a facility's versions."""
+        versions = self._scope_versions(facility_name)
         self.coverage.load_for_overlap(
-            device_name, [as_coverage(version.applies_to) for version in versions]
+            facility_name, [as_coverage(version.applies_to) for version in versions]
         )
         for version in versions:
             self._check_reference_integrity(
-                device_name, as_coverage(version.applies_to)
+                facility_name, as_coverage(version.applies_to)
             )
         for index, version in enumerate(versions):
             version_coverage = as_coverage(version.applies_to)
@@ -213,7 +219,7 @@ class ReferenceService:
                 if not shared_roles:
                     continue
                 if self.coverage.overlaps(
-                    device_name, version_coverage, as_coverage(other.applies_to)
+                    facility_name, version_coverage, as_coverage(other.applies_to)
                 ):
                     role = min(shared_roles)
                     raise FDSValidationError(
@@ -223,36 +229,41 @@ class ReferenceService:
                         f"{other.id} after this change."
                     )
 
-    def check_shot_removable(self, device_name: str, shot_id: str) -> None:
-        """Reject deletion of a shot referenced by any version of this kind."""
-        for version in self._scope_versions(device_name):
+    def check_experiment_removable(
+        self, facility_name: str, experiment_id: str
+    ) -> None:
+        """Reject deletion of an experiment referenced by any version of this kind."""
+        for version in self._scope_versions(facility_name):
             coverage = as_coverage(version.applies_to)
-            if shot_id in coverage.shots:
+            if experiment_id in coverage.experiments:
                 raise FDSValidationError(
-                    f"Shot '{shot_id}' is an explicit member of a "
+                    f"Experiment '{experiment_id}' is an explicit member of a "
                     f"{self.kind.name} version (dataset id={version.id}) and "
                     f"cannot be deleted."
                 )
-            for shot_range in coverage.shot_ranges:
-                if shot_id in (shot_range.from_shot, shot_range.to_shot):
+            for experiment_range in coverage.experiment_ranges:
+                if experiment_id in (
+                    experiment_range.from_experiment,
+                    experiment_range.to_experiment,
+                ):
                     raise FDSValidationError(
-                        f"Shot '{shot_id}' is a range endpoint of a "
+                        f"Experiment '{experiment_id}' is a range endpoint of a "
                         f"{self.kind.name} version (dataset id={version.id}) and "
                         f"cannot be deleted."
                     )
 
-    def _scope_versions(self, device_name: str | None) -> list[Dataset]:
-        """Device-level datasets (``shot_id IS NULL``) of ``device_name`` that
-        carry this kind's roles; empty for a ``None`` device."""
-        if device_name is None:
+    def _scope_versions(self, facility_name: str | None) -> list[Dataset]:
+        """Facility-level datasets (``experiment_id IS NULL``) of ``facility_name`` that
+        carry this kind's roles; empty for a ``None`` facility."""
+        if facility_name is None:
             return []
-        if device_name in self._to_load:
+        if facility_name in self._to_load:
             self._load_versions()
-        if device_name in self._loaded:
-            return self._loaded[device_name]
+        if facility_name in self._loaded:
+            return self._loaded[facility_name]
         statement = select(Dataset).where(
-            Dataset.device_name == device_name,
-            col(Dataset.shot_id).is_(None),
+            Dataset.facility_name == facility_name,
+            col(Dataset.experiment_id).is_(None),
         )
         return [
             version
@@ -261,20 +272,23 @@ class ReferenceService:
         ]
 
     def _check_reference_integrity(
-        self, device_name: str | None, coverage: Coverage
+        self, facility_name: str | None, coverage: Coverage
     ) -> None:
-        for shot_range in coverage.shot_ranges:
-            for endpoint in (shot_range.from_shot, shot_range.to_shot):
+        for experiment_range in coverage.experiment_ranges:
+            for endpoint in (
+                experiment_range.from_experiment,
+                experiment_range.to_experiment,
+            ):
                 if endpoint is None:
                     continue
-                shot = self.coverage.shot(device_name, endpoint)
-                if shot is None:
+                experiment = self.coverage.experiment(facility_name, endpoint)
+                if experiment is None:
                     raise FDSValidationError(
-                        f"{self.kind.name.capitalize()} range endpoint shot "
-                        f"'{endpoint}' does not exist for device '{device_name}'."
+                        f"{self.kind.name.capitalize()} range endpoint experiment "
+                        f"'{endpoint}' does not exist for facility '{facility_name}'."
                     )
-                if shot.shot_at is None:
+                if experiment.started_at is None:
                     raise FDSValidationError(
-                        f"{self.kind.name.capitalize()} range endpoint shot "
-                        f"'{endpoint}' has no shot_at."
+                        f"{self.kind.name.capitalize()} range endpoint experiment "
+                        f"'{endpoint}' has no started_at."
                     )

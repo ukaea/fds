@@ -58,13 +58,13 @@ def in_fds_context(document: Any) -> list[dict[str, Any]]:
 
 def _path(query: DatasetQuery) -> str:
     """The member's dataset listing that answers ``query``."""
-    if query.device_name is None:
+    if query.facility_name is None:
         return f"{API_VERSION}/datasets"
-    device = quote(query.device_name, safe="")
-    if query.shot_id is None:
-        return f"{API_VERSION}/devices/{device}/datasets"
-    shot = quote(query.shot_id, safe="")
-    return f"{API_VERSION}/devices/{device}/shots/{shot}/datasets"
+    facility = quote(query.facility_name, safe="")
+    if query.experiment_id is None:
+        return f"{API_VERSION}/facilities/{facility}/datasets"
+    experiment = quote(query.experiment_id, safe="")
+    return f"{API_VERSION}/facilities/{facility}/experiments/{experiment}/datasets"
 
 
 def _params(query: DatasetQuery) -> tuple[tuple[str, str], ...]:
@@ -75,13 +75,13 @@ def _params(query: DatasetQuery) -> tuple[tuple[str, str], ...]:
     if query.name is not None:
         params.append(("name", query.name))
     params += [("property", token) for token in query.properties]
-    params += [("shot_property", token) for token in query.shot_properties]
+    params += [("experiment_property", token) for token in query.experiment_properties]
     if query.activity_type is not None:
         params.append(("activity_type", query.activity_type.value))
     if query.source is not None:
         params.append(("source", query.source))
-    if query.shot_id_prefix is not None:
-        params.append(("shot_id_prefix", query.shot_id_prefix))
+    if query.experiment_id_prefix is not None:
+        params.append(("experiment_id_prefix", query.experiment_id_prefix))
     if query.include_replaced:
         params.append(("include_replaced", "true"))
     return tuple(params)
@@ -92,7 +92,7 @@ def search(client: httpx.Client, url: str, query: DatasetQuery) -> list[dict[str
 
     ``url`` is the address of the member's API, without a version: the member
     is asked at ``API_VERSION`` for the same listing, with the same filters and
-    paging, in JSON-LD. A member that has no such device or shot answers with no
+    paging, in JSON-LD. A member that has no such facility or experiment answers with no
     datasets.
     """
     response = client.get(

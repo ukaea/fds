@@ -22,7 +22,7 @@ from .collection import (
     CollectionReplacement,
     CollectionUpdate,
 )
-from .coverage import Coverage, DateRange, ShotRange
+from .coverage import Coverage, DateRange, ExperimentRange
 from .dataset import (
     Dataset,
     DatasetCreate,
@@ -34,22 +34,22 @@ from .dataset import (
     DatasetReplacement,
     DatasetUpdate,
 )
-from .device import Device, DeviceCreate, DeviceRead, DeviceUpdate
 from .distribution import (
     Distribution,
     DistributionCreate,
     DistributionRead,
     DistributionUpdate,
 )
+from .experiment import Experiment, ExperimentCreate, ExperimentRead, ExperimentUpdate
+from .facility import Facility, FacilityCreate, FacilityRead, FacilityUpdate
 from .policy import AccessLevel
-from .property_rows import CollectionProperty, DatasetProperty, ShotProperty
+from .property_rows import CollectionProperty, DatasetProperty, ExperimentProperty
 from .scientific_metadata import Extent, ScientificProperty
-from .shot import Shot, ShotCreate, ShotRead, ShotUpdate
 from .source import Source, SourceCreate, SourceKind, SourceRead, SourceUpdate
 
 # Resolve forward references for models with circular dependencies
-Shot.model_rebuild()
-ShotRead.model_rebuild()
+Experiment.model_rebuild()
+ExperimentRead.model_rebuild()
 Dataset.model_rebuild()
 DatasetRead.model_rebuild()
 Source.model_rebuild()
@@ -95,22 +95,22 @@ __all__ = [
     "DatasetReplacement",
     "DatasetUpdate",
     "DateRange",
-    "Device",
-    "DeviceCreate",
-    "DeviceRead",
-    "DeviceUpdate",
     "Distribution",
     "DistributionCreate",
     "DistributionRead",
     "DistributionUpdate",
+    "Experiment",
+    "ExperimentCreate",
+    "ExperimentProperty",
+    "ExperimentRange",
+    "ExperimentRead",
+    "ExperimentUpdate",
     "Extent",
+    "Facility",
+    "FacilityCreate",
+    "FacilityRead",
+    "FacilityUpdate",
     "ScientificProperty",
-    "Shot",
-    "ShotCreate",
-    "ShotProperty",
-    "ShotRange",
-    "ShotRead",
-    "ShotUpdate",
     "Source",
     "SourceCreate",
     "SourceKind",

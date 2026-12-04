@@ -6,15 +6,15 @@ from sqlmodel import Session, select
 from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.dataset import Dataset, DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.file_access import S3Credentials
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 from tests.conftest import resource
 
@@ -32,72 +32,72 @@ def test_create_global_dataset(test_client: TestClient, admin_user_token: dict):
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "global_const"
-    assert "device_name" not in data
-    assert "shot_id" not in data
+    assert "facility_name" not in data
+    assert "experiment_id" not in data
 
 
-def test_create_device_dataset(
+def test_create_facility_dataset(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="NSTX", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="NSTX", type="Tokamak"), user=admin_user
     )
     session.commit()
 
     response = test_client.post(
-        "/v1/devices/NSTX/datasets/",
+        "/v1/facilities/NSTX/datasets/",
         headers=admin_user_token,
         json={"name": "machine_params", "level": 1, "url": "s3://nstx"},
     )
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "machine_params"
-    assert data["device_name"] == "nstx"
+    assert data["facility_name"] == "nstx"
 
 
-def test_create_shot_dataset(
+def test_create_experiment_dataset(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="123", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="123", facility_name="MAST"), user=admin_user
     )
     session.commit()
 
     response = test_client.post(
-        "/v1/devices/MAST/shots/123/datasets/",
+        "/v1/facilities/MAST/experiments/123/datasets/",
         headers=admin_user_token,
         json={"name": "efit", "level": 2, "url": "s3://mast/123/efit"},
     )
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "efit"
-    assert data["device_name"] == "mast"
-    assert data["shot_id"] == "123"
+    assert data["facility_name"] == "mast"
+    assert data["experiment_id"] == "123"
 
 
-def test_find_shot_dataset_by_name(
+def test_find_experiment_dataset_by_name(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="456", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="456", facility_name="MAST"), user=admin_user
     )
     session.commit()
 
     for name in ("plasma_current", "density"):
         test_client.post(
-            "/v1/devices/MAST/shots/456/datasets/",
+            "/v1/facilities/MAST/experiments/456/datasets/",
             headers=admin_user_token,
             json={"name": name, "level": 1, "url": f"s3://url/{name}"},
         )
 
     response = test_client.get(
-        "/v1/devices/MAST/shots/456/datasets?name=plasma_current"
+        "/v1/facilities/MAST/experiments/456/datasets?name=plasma_current"
     )
     assert response.status_code == 200
     assert [d["name"] for d in response.json()] == ["plasma_current"]
@@ -108,11 +108,11 @@ def test_dataset_same_name_returns_list(
 ):
     """Same name from different activities is allowed; the name filter returns
     every match, and an Activity filter picks one out."""
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="789", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="789", facility_name="MAST"), user=admin_user
     )
     source = SourceService(session).create(
         SourceCreate(name="list-src", kind=SourceKind.SOFTWARE), user=admin_user
@@ -127,7 +127,7 @@ def test_dataset_same_name_returns_list(
     session.commit()
 
     r1 = test_client.post(
-        "/v1/devices/MAST/shots/789/datasets/",
+        "/v1/facilities/MAST/experiments/789/datasets/",
         headers=admin_user_token,
         json={
             "name": "duplicate",
@@ -137,7 +137,7 @@ def test_dataset_same_name_returns_list(
         },
     )
     r2 = test_client.post(
-        "/v1/devices/MAST/shots/789/datasets/",
+        "/v1/facilities/MAST/experiments/789/datasets/",
         headers=admin_user_token,
         json={
             "name": "duplicate",
@@ -151,110 +151,110 @@ def test_dataset_same_name_returns_list(
     assert r1.json()["id"] != r2.json()["id"]
 
     response = test_client.get(
-        "/v1/devices/MAST/shots/789/datasets?name=duplicate",
+        "/v1/facilities/MAST/experiments/789/datasets?name=duplicate",
         headers=admin_user_token,
     )
     assert response.status_code == 200
     assert len(response.json()) == 2
 
     one = test_client.get(
-        f"/v1/devices/MAST/shots/789/datasets?name=duplicate&activity_id={act1.id}",
+        f"/v1/facilities/MAST/experiments/789/datasets?name=duplicate&activity_id={act1.id}",
         headers=admin_user_token,
     )
     assert [d["id"] for d in one.json()] == [r1.json()["id"]]
 
 
-def test_unauthorized_device_dataset(
+def test_unauthorized_facility_dataset(
     test_client: TestClient, session: Session, jet_writer_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
     session.commit()
 
     # JET admin trying to create on MAST
     response = test_client.post(
-        "/v1/devices/MAST/datasets/",
+        "/v1/facilities/MAST/datasets/",
         headers=jet_writer_token,
         json={"name": "illegal", "level": 1, "url": "url"},
     )
     assert response.status_code == 403
 
 
-def test_list_device_datasets(
+def test_list_facility_datasets(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="DIII-D", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="DIII-D", type="Tokamak"), user=admin_user
     )
     session.commit()
 
     test_client.post(
-        "/v1/devices/DIII-D/datasets/",
+        "/v1/facilities/DIII-D/datasets/",
         headers=admin_user_token,
         json={"name": "data_a", "level": 1, "url": "url_a"},
     )
     test_client.post(
-        "/v1/devices/DIII-D/datasets/",
+        "/v1/facilities/DIII-D/datasets/",
         headers=admin_user_token,
         json={"name": "data_b", "level": 1, "url": "url_b"},
     )
 
-    response = test_client.get("/v1/devices/DIII-D/datasets/")
+    response = test_client.get("/v1/facilities/DIII-D/datasets/")
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
 
 
-def test_list_device_datasets_includes_shot_datasets(
+def test_list_facility_datasets_includes_experiment_datasets(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="W7-X", type="Stellarator"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="W7-X", type="Stellarator"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="200", device_name="W7-X"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="200", facility_name="W7-X"), user=admin_user
     )
     session.commit()
 
     test_client.post(
-        "/v1/devices/W7-X/datasets/",
+        "/v1/facilities/W7-X/datasets/",
         headers=admin_user_token,
         json={"name": "coil_geometry", "level": 0, "url": "url_geom"},
     )
     test_client.post(
-        "/v1/devices/W7-X/shots/200/datasets/",
+        "/v1/facilities/W7-X/experiments/200/datasets/",
         headers=admin_user_token,
         json={"name": "electron_density", "level": 1, "url": "url_ne"},
     )
 
-    response = test_client.get("/v1/devices/W7-X/datasets/")
+    response = test_client.get("/v1/facilities/W7-X/datasets/")
     assert response.status_code == 200
     assert {ds["name"] for ds in response.json()} == {
         "coil_geometry",
         "electron_density",
     }
 
-    response = test_client.get("/v1/devices/W7-X/datasets/?scope=device")
+    response = test_client.get("/v1/facilities/W7-X/datasets/?scope=facility")
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["coil_geometry"]
 
-    response = test_client.get("/v1/devices/W7-X/datasets/?scope=shot")
+    response = test_client.get("/v1/facilities/W7-X/datasets/?scope=experiment")
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["electron_density"]
 
-    response = test_client.get("/v1/devices/W7-X/datasets/?scope=nonsense")
+    response = test_client.get("/v1/facilities/W7-X/datasets/?scope=nonsense")
     assert response.status_code == 422
 
 
 def test_list_all_datasets_by_scope(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="LHD", type="Stellarator"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="LHD", type="Stellarator"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="300", device_name="LHD"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="300", facility_name="LHD"), user=admin_user
     )
     session.commit()
 
@@ -264,12 +264,12 @@ def test_list_all_datasets_by_scope(
         json={"name": "constants", "level": 1, "url": "url_const"},
     )
     test_client.post(
-        "/v1/devices/LHD/datasets/",
+        "/v1/facilities/LHD/datasets/",
         headers=admin_user_token,
         json={"name": "coil_geometry", "level": 0, "url": "url_geom"},
     )
     test_client.post(
-        "/v1/devices/LHD/shots/300/datasets/",
+        "/v1/facilities/LHD/experiments/300/datasets/",
         headers=admin_user_token,
         json={"name": "electron_density", "level": 1, "url": "url_ne"},
     )
@@ -286,17 +286,19 @@ def test_list_all_datasets_by_scope(
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["constants"]
 
-    response = test_client.get("/v1/datasets/?scope=device", headers=admin_user_token)
+    response = test_client.get("/v1/datasets/?scope=facility", headers=admin_user_token)
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["coil_geometry"]
 
-    response = test_client.get("/v1/datasets/?scope=shot", headers=admin_user_token)
+    response = test_client.get(
+        "/v1/datasets/?scope=experiment", headers=admin_user_token
+    )
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["electron_density"]
 
-    # Nothing under a device is global.
+    # Nothing under a facility is global.
     response = test_client.get(
-        "/v1/devices/LHD/datasets/?scope=global", headers=admin_user_token
+        "/v1/facilities/LHD/datasets/?scope=global", headers=admin_user_token
     )
     assert response.status_code == 422
 
@@ -304,11 +306,11 @@ def test_list_all_datasets_by_scope(
 def test_list_datasets_by_the_run_that_generated_them(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="TCV", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="TCV", type="Tokamak"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="400", device_name="TCV"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="400", facility_name="TCV"), user=admin_user
     )
     jintrac = SourceService(session).create(
         SourceCreate(name="jintrac", kind=SourceKind.SOFTWARE), user=admin_user
@@ -326,15 +328,15 @@ def test_list_datasets_by_the_run_that_generated_them(
     )
     datasets = DatasetService(session)
     datasets.create(
-        DatasetCreate(name="ip", level=1, device_name="TCV", shot_id="400"),
+        DatasetCreate(name="ip", level=1, facility_name="TCV", experiment_id="400"),
         user=admin_user,
     )
     datasets.create(
         DatasetCreate(
             name="equilibrium",
             level=2,
-            device_name="TCV",
-            shot_id="400",
+            facility_name="TCV",
+            experiment_id="400",
             activity_id=analysis.id,
         ),
         user=admin_user,
@@ -343,8 +345,8 @@ def test_list_datasets_by_the_run_that_generated_them(
         DatasetCreate(
             name="core_profiles",
             level=2,
-            device_name="TCV",
-            shot_id="400",
+            facility_name="TCV",
+            experiment_id="400",
             activity_id=simulation.id,
         ),
         user=admin_user,
@@ -364,13 +366,13 @@ def test_list_datasets_by_the_run_that_generated_them(
     assert [ds["name"] for ds in response.json()] == ["equilibrium"]
 
     response = test_client.get(
-        "/v1/devices/TCV/datasets/?source=jintrac", headers=admin_user_token
+        "/v1/facilities/TCV/datasets/?source=jintrac", headers=admin_user_token
     )
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["core_profiles"]
 
     response = test_client.get(
-        "/v1/devices/TCV/shots/400/datasets/?activity_type=simulation",
+        "/v1/facilities/TCV/experiments/400/datasets/?activity_type=simulation",
         headers=admin_user_token,
     )
     assert response.status_code == 200
@@ -390,13 +392,17 @@ def test_list_datasets_by_the_run_that_generated_them(
 def test_filtering_by_run_leaves_out_datasets_the_caller_cannot_read(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    ShotService(session).create(ShotCreate(id="1", device_name="MAST"), user=admin_user)
-    ShotService(session).create(
-        ShotCreate(id="2", device_name="MAST", access_level=AccessLevel.RESTRICTED),
+    ExperimentService(session).create(
+        ExperimentCreate(id="1", facility_name="MAST"), user=admin_user
+    )
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id="2", facility_name="MAST", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     activity = ActivityService(session).create(
@@ -406,8 +412,8 @@ def test_filtering_by_run_leaves_out_datasets_the_caller_cannot_read(
         DatasetCreate(
             name="open_profiles",
             level=2,
-            device_name="MAST",
-            shot_id="1",
+            facility_name="MAST",
+            experiment_id="1",
             activity_id=activity.id,
         ),
         user=admin_user,
@@ -416,8 +422,8 @@ def test_filtering_by_run_leaves_out_datasets_the_caller_cannot_read(
         DatasetCreate(
             name="restricted_profiles",
             level=2,
-            device_name="MAST",
-            shot_id="2",
+            facility_name="MAST",
+            experiment_id="2",
             activity_id=activity.id,
         ),
         user=admin_user,
@@ -431,43 +437,56 @@ def test_filtering_by_run_leaves_out_datasets_the_caller_cannot_read(
     assert [ds["name"] for ds in response.json()] == ["open_profiles"]
 
 
-def test_list_datasets_by_shot_id_prefix(
+def test_list_datasets_by_experiment_id_prefix(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="TCV", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="TCV", type="Tokamak"), user=admin_user
     )
-    shots = ShotService(session)
-    shots.create(ShotCreate(id="30420", device_name="TCV"), user=admin_user)
-    shots.create(ShotCreate(id="30421", device_name="TCV"), user=admin_user)
-    shots.create(ShotCreate(id="30520", device_name="TCV"), user=admin_user)
+    experiments = ExperimentService(session)
+    experiments.create(
+        ExperimentCreate(id="30420", facility_name="TCV"), user=admin_user
+    )
+    experiments.create(
+        ExperimentCreate(id="30421", facility_name="TCV"), user=admin_user
+    )
+    experiments.create(
+        ExperimentCreate(id="30520", facility_name="TCV"), user=admin_user
+    )
     datasets = DatasetService(session)
     datasets.create(
-        DatasetCreate(name="eq_30420", level=2, device_name="TCV", shot_id="30420"),
+        DatasetCreate(
+            name="eq_30420", level=2, facility_name="TCV", experiment_id="30420"
+        ),
         user=admin_user,
     )
     datasets.create(
-        DatasetCreate(name="eq_30421", level=2, device_name="TCV", shot_id="30421"),
+        DatasetCreate(
+            name="eq_30421", level=2, facility_name="TCV", experiment_id="30421"
+        ),
         user=admin_user,
     )
     datasets.create(
-        DatasetCreate(name="eq_30520", level=2, device_name="TCV", shot_id="30520"),
+        DatasetCreate(
+            name="eq_30520", level=2, facility_name="TCV", experiment_id="30520"
+        ),
         user=admin_user,
     )
     datasets.create(
-        DatasetCreate(name="coil_geometry", level=1, device_name="TCV"),
+        DatasetCreate(name="coil_geometry", level=1, facility_name="TCV"),
         user=admin_user,
     )
     session.commit()
 
     response = test_client.get(
-        "/v1/datasets?shot_id_prefix=304", headers=admin_user_token
+        "/v1/datasets?experiment_id_prefix=304", headers=admin_user_token
     )
     assert response.status_code == 200
     assert {ds["name"] for ds in response.json()} == {"eq_30420", "eq_30421"}
 
     response = test_client.get(
-        "/v1/devices/TCV/datasets?shot_id_prefix=3052", headers=admin_user_token
+        "/v1/facilities/TCV/datasets?experiment_id_prefix=3052",
+        headers=admin_user_token,
     )
     assert response.status_code == 200
     assert [ds["name"] for ds in response.json()] == ["eq_30520"]
@@ -476,11 +495,11 @@ def test_list_datasets_by_shot_id_prefix(
 def test_dataset_listing_answers_in_jsonld(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), user=admin_user
     )
     code = SourceService(session).create(
         SourceCreate(name="jetto", kind=SourceKind.SOFTWARE), user=admin_user
@@ -493,8 +512,8 @@ def test_dataset_listing_answers_in_jsonld(
     simulated = datasets.create(
         DatasetCreate(
             name="profiles",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             url="s3://mast/30421/profiles",
             activity_id=activity.id,
         ),
@@ -503,8 +522,8 @@ def test_dataset_listing_answers_in_jsonld(
     datasets.create(
         DatasetCreate(
             name="camera",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             url="s3://mast/30421/camera",
         ),
         user=admin_user,
@@ -512,7 +531,7 @@ def test_dataset_listing_answers_in_jsonld(
     session.commit()
 
     response = test_client.get(
-        "/v1/devices/MAST/shots/30421/datasets",
+        "/v1/facilities/MAST/experiments/30421/datasets",
         params={"activity_type": "simulation"},
         headers={**admin_user_token, "Accept": "application/ld+json"},
     )
@@ -587,8 +606,8 @@ def test_dataset_listing_in_jsonld_names_only_the_activity_inputs_the_caller_may
 def test_dataset_read_includes_a_summary_of_its_run(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="TCV", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="TCV", type="Tokamak"), user=admin_user
     )
     jintrac = SourceService(session).create(
         SourceCreate(name="jintrac", kind=SourceKind.SOFTWARE), user=admin_user
@@ -605,17 +624,17 @@ def test_dataset_read_includes_a_summary_of_its_run(
     datasets = DatasetService(session)
     datasets.create(
         DatasetCreate(
-            name="core_profiles", level=2, device_name="TCV", activity_id=activity.id
+            name="core_profiles", level=2, facility_name="TCV", activity_id=activity.id
         ),
         user=admin_user,
     )
     datasets.create(
-        DatasetCreate(name="coil_geometry", level=1, device_name="TCV"),
+        DatasetCreate(name="coil_geometry", level=1, facility_name="TCV"),
         user=admin_user,
     )
     session.commit()
 
-    response = test_client.get("/v1/devices/TCV/datasets/", headers=admin_user_token)
+    response = test_client.get("/v1/facilities/TCV/datasets/", headers=admin_user_token)
     assert response.status_code == 200
     activities = {ds["name"]: ds.get("activity") for ds in response.json()}
     assert activities == {
@@ -730,15 +749,15 @@ def test_delete_dataset_unauthorized(
     session: Session,
     jet_writer_token: dict,
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), user=admin_user
     )
     DatasetService(session).create(
         DatasetCreate(
             name="restricted_delete",
             level=1,
             url="url",
-            device_name="MAST",
+            facility_name="MAST",
         ),
         user=admin_user,
     )
@@ -758,14 +777,18 @@ def test_delete_dataset_unauthorized(
 def test_get_datasets_with_storage_options(
     test_client: TestClient, session: Session, admin_user_token: dict, mocker
 ):
-    # Register device, shot, and dataset
+    # Register facility, experiment, and dataset
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
-    DeviceService(session).create(DeviceCreate(name="OPTS", type="Tokamak"), user=admin)
-    ShotService(session).create(ShotCreate(id="1", device_name="OPTS"), user=admin)
+    FacilityService(session).create(
+        FacilityCreate(name="OPTS", type="Tokamak"), user=admin
+    )
+    ExperimentService(session).create(
+        ExperimentCreate(id="1", facility_name="OPTS"), user=admin
+    )
     session.commit()
 
     test_client.post(
-        "/v1/devices/OPTS/shots/1/datasets/",
+        "/v1/facilities/OPTS/experiments/1/datasets/",
         headers=admin_user_token,
         json={"name": "data1", "level": 1, "url": "s3://opts/1"},
     )
@@ -786,13 +809,13 @@ def test_get_datasets_with_storage_options(
     )
 
     # Without query param -> no storage_options (protects list latency)
-    resp = test_client.get("/v1/devices/OPTS/shots/1/datasets?name=data1")
+    resp = test_client.get("/v1/facilities/OPTS/experiments/1/datasets?name=data1")
     assert resp.status_code == 200
     assert resp.json()[0].get("storage_options") is None
 
     # With query param -> enriched
     resp2 = test_client.get(
-        "/v1/devices/OPTS/shots/1/datasets?name=data1&include_storage_options=true"
+        "/v1/facilities/OPTS/experiments/1/datasets?name=data1&include_storage_options=true"
     )
     assert resp2.status_code == 200
     data = resp2.json()[0]
@@ -864,7 +887,7 @@ def test_default_distribution_group_is_inlined(
 def test_alternative_distribution_names_its_group(
     test_client: TestClient, admin_user_token: dict
 ):
-    """A NetCDF file holding a whole shot is an alternative to a per-group Zarr
+    """A NetCDF file holding a whole experiment is an alternative to a per-group Zarr
     store, and the default distribution's inlined fields stay the Zarr ones."""
     created = test_client.post(
         "/v1/datasets/",
@@ -1027,27 +1050,27 @@ def test_temporal_coverage_roundtrip(
     assert cov["endDate"].startswith("2024-03-15T14:30:00")
 
 
-def test_dataset_jsonld_names_its_device_and_shot(
+def test_dataset_jsonld_names_its_facility_and_experiment(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), user=admin_user
     )
     datasets = DatasetService(session)
-    on_shot = datasets.create(
+    on_experiment = datasets.create(
         DatasetCreate(
             name="efit",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             url="s3://mast/30421/efit",
         ),
         user=admin_user,
     )
-    on_device = datasets.create(
-        DatasetCreate(name="geometry", device_name="MAST", url="s3://mast/geometry"),
+    on_facility = datasets.create(
+        DatasetCreate(name="geometry", facility_name="MAST", url="s3://mast/geometry"),
         user=admin_user,
     )
     on_nothing = datasets.create(
@@ -1057,34 +1080,34 @@ def test_dataset_jsonld_names_its_device_and_shot(
     session.commit()
     ld = {**admin_user_token, "Accept": "application/ld+json"}
 
-    shot_node = resource(
-        test_client.get(f"/v1/datasets/{on_shot.id}", headers=ld).json()
+    experiment_node = resource(
+        test_client.get(f"/v1/datasets/{on_experiment.id}", headers=ld).json()
     )
-    device_node = resource(
-        test_client.get(f"/v1/datasets/{on_device.id}", headers=ld).json()
+    facility_node = resource(
+        test_client.get(f"/v1/datasets/{on_facility.id}", headers=ld).json()
     )
     global_node = resource(
         test_client.get(f"/v1/datasets/{on_nothing.id}", headers=ld).json()
     )
 
-    assert shot_node["fuel:device"] == "mast"
-    assert shot_node["fuel:shot"] == "30421"
-    assert device_node["fuel:device"] == "mast"
-    assert "fuel:shot" not in device_node
-    assert "fuel:device" not in global_node
-    assert "fuel:shot" not in global_node
+    assert experiment_node["fuel:facility"] == "mast"
+    assert experiment_node["fuel:experiment"] == "30421"
+    assert facility_node["fuel:facility"] == "mast"
+    assert "fuel:experiment" not in facility_node
+    assert "fuel:facility" not in global_node
+    assert "fuel:experiment" not in global_node
 
 
-def _mast_shots(session: Session) -> None:
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical", access_level=AccessLevel.PUBLIC),
+def _mast_experiments(session: Session) -> None:
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="30420", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30420", facility_name="MAST"), user=admin_user
     )
     session.commit()
 
@@ -1098,9 +1121,9 @@ def _activity(session: Session) -> int:
     return activity.id
 
 
-def _register(client: TestClient, token: dict, shot_id: str = "30421", **body):
+def _register(client: TestClient, token: dict, experiment_id: str = "30421", **body):
     return client.post(
-        f"/v1/devices/mast/shots/{shot_id}/datasets",
+        f"/v1/facilities/mast/experiments/{experiment_id}/datasets",
         headers=token,
         json={"name": "thomson_scattering", **body},
     )
@@ -1108,7 +1131,7 @@ def _register(client: TestClient, token: dict, shot_id: str = "30421", **body):
 
 def _listed(client: TestClient, token: dict, query: str = "") -> list[int]:
     response = client.get(
-        f"/v1/devices/mast/shots/30421/datasets{query}", headers=token
+        f"/v1/facilities/mast/experiments/30421/datasets{query}", headers=token
     )
     return [d["id"] for d in response.json()]
 
@@ -1116,7 +1139,7 @@ def _listed(client: TestClient, token: dict, query: str = "") -> list[int]:
 def test_a_distribution_names_a_point_in_its_store_history(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     created = _register(
         test_client,
         admin_user_token,
@@ -1140,7 +1163,7 @@ def test_a_distribution_names_a_point_in_its_store_history(
 def test_a_distribution_without_a_ref_has_none(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     created = _register(
         test_client, admin_user_token, url="s3://bucket/30421/thomson_scattering"
     )
@@ -1153,7 +1176,7 @@ def test_a_distribution_without_a_ref_has_none(
 def test_a_dataset_replaces_an_earlier_version(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     store = "s3://bucket/30421/thomson_scattering"
     old = _register(test_client, admin_user_token, url=store, ref="v1").json()
@@ -1178,7 +1201,7 @@ def test_a_dataset_replaces_an_earlier_version(
 def test_listings_leave_out_replaced_datasets(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     new = _register(
@@ -1189,7 +1212,7 @@ def test_listings_leave_out_replaced_datasets(
     ).json()
 
     by_name = test_client.get(
-        "/v1/devices/mast/shots/30421/datasets?name=thomson_scattering",
+        "/v1/facilities/mast/experiments/30421/datasets?name=thomson_scattering",
         headers=admin_user_token,
     ).json()
     everywhere = test_client.get("/v1/datasets/", headers=admin_user_token).json()
@@ -1206,7 +1229,7 @@ def test_listings_leave_out_replaced_datasets(
 def test_two_datasets_can_replace_one(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     recalibrated = _register(
@@ -1234,7 +1257,7 @@ def test_two_datasets_can_replace_one(
 def test_one_dataset_can_replace_several(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     first = _register(test_client, admin_user_token).json()
     second = _register(test_client, admin_user_token, activity_id=reprocessing).json()
@@ -1254,7 +1277,7 @@ def test_one_dataset_can_replace_several(
 def test_a_dataset_registered_without_an_activity_can_be_replaced(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
 
@@ -1271,7 +1294,7 @@ def test_a_dataset_registered_without_an_activity_can_be_replaced(
 def test_a_replacement_names_the_activity_that_generated_it(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, name="thomson_v1").json()
 
     response = _register(test_client, admin_user_token, replaces=[old["id"]])
@@ -1283,9 +1306,9 @@ def test_a_replacement_names_the_activity_that_generated_it(
 def test_a_replacement_is_filed_in_the_same_place(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
-    old = _register(test_client, admin_user_token, shot_id="30420").json()
+    old = _register(test_client, admin_user_token, experiment_id="30420").json()
 
     response = _register(
         test_client,
@@ -1301,7 +1324,7 @@ def test_a_replacement_is_filed_in_the_same_place(
 def test_replacing_a_missing_dataset_is_not_found(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     response = _register(
         test_client, admin_user_token, activity_id=reprocessing, replaces=[999999]
@@ -1313,7 +1336,7 @@ def test_replacing_a_missing_dataset_is_not_found(
 def test_a_dataset_cannot_replace_itself(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     dataset = _register(test_client, admin_user_token, activity_id=reprocessing).json()
 
@@ -1329,7 +1352,7 @@ def test_a_dataset_cannot_replace_itself(
 def test_a_dataset_cannot_replace_one_that_already_replaces_it(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     first = _register(test_client, admin_user_token).json()
     second = _register(
@@ -1358,7 +1381,7 @@ def test_a_dataset_cannot_replace_one_that_already_replaces_it(
 def test_a_replacement_can_be_linked_after_it_is_registered(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     new = _register(test_client, admin_user_token, activity_id=reprocessing).json()
@@ -1377,7 +1400,7 @@ def test_a_replacement_can_be_linked_after_it_is_registered(
 def test_an_empty_list_clears_the_replacements(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     new = _register(
@@ -1399,7 +1422,7 @@ def test_an_empty_list_clears_the_replacements(
 def test_the_activity_cannot_be_cleared_from_a_replacement(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token, name="thomson_v1").json()
     new = _register(
@@ -1421,7 +1444,7 @@ def test_the_activity_cannot_be_cleared_from_a_replacement(
 def test_deleting_the_replaced_dataset_clears_the_link(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     new = _register(
@@ -1447,8 +1470,8 @@ def _public_with_restricted_replacement(
     old = datasets.create(
         DatasetCreate(
             name="thomson_scattering",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin_user,
@@ -1457,8 +1480,8 @@ def _public_with_restricted_replacement(
     new = datasets.create(
         DatasetCreate(
             name="thomson_scattering",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             access_level=AccessLevel.RESTRICTED,
             activity_id=activity_id,
             replaces=[old.id],
@@ -1473,7 +1496,7 @@ def _public_with_restricted_replacement(
 def test_a_replacement_the_reader_cannot_read_is_not_named(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old, new = _public_with_restricted_replacement(session, reprocessing)
     datasets = DatasetService(session)
@@ -1491,12 +1514,12 @@ def test_a_replacement_the_reader_cannot_read_is_not_named(
 def test_a_reader_who_cannot_read_the_replacement_lists_the_original(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old, new = _public_with_restricted_replacement(session, reprocessing)
 
-    as_admin = DatasetService(session).get_datasets_for_shot(
-        "30421", device_name="MAST", user=admin_user
+    as_admin = DatasetService(session).get_datasets_for_experiment(
+        "30421", facility_name="MAST", user=admin_user
     )
 
     assert _listed(test_client, non_admin_user_token) == [old]
@@ -1506,7 +1529,7 @@ def test_a_reader_who_cannot_read_the_replacement_lists_the_original(
 def test_replacements_link_each_other_in_jsonld(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     store = "s3://bucket/30421/thomson_scattering"
     old = _register(test_client, admin_user_token, url=store, ref="v1").json()
@@ -1540,7 +1563,7 @@ def test_replacements_link_each_other_in_jsonld(
 def test_dataset_listing_in_jsonld_leaves_out_and_links_replaced_datasets(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     reprocessing = _activity(session)
     old = _register(test_client, admin_user_token).json()
     new = _register(
@@ -1549,10 +1572,11 @@ def test_dataset_listing_in_jsonld_leaves_out_and_links_replaced_datasets(
     ld = {**admin_user_token, "Accept": "application/ld+json"}
 
     listed = test_client.get(
-        "/v1/devices/mast/shots/30421/datasets", headers=ld
+        "/v1/facilities/mast/experiments/30421/datasets", headers=ld
     ).json()["@graph"]
     everything = test_client.get(
-        "/v1/devices/mast/shots/30421/datasets?include_replaced=true", headers=ld
+        "/v1/facilities/mast/experiments/30421/datasets?include_replaced=true",
+        headers=ld,
     ).json()["@graph"]
 
     # The JSON-LD page leaves out a replaced dataset, as the JSON page does.

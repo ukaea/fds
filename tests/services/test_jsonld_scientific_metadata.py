@@ -2,14 +2,15 @@ from pyld import jsonld
 
 from fds.auth.security import AuthenticatedUser
 from fds.models.dataset import DatasetCreate
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import Extent, ScientificProperty
-from fds.models.shot import Shot
 from fds.services.dataset_service import DatasetService
 from fds.services.jsonld import (
     _map_scientific_metadata_to_jsonld,
     map_dataset_to_dcat,
-    map_shot_to_dcat,
+    map_experiment_to_dcat,
 )
 from tests.conftest import resource
 
@@ -88,18 +89,18 @@ def test_map_dataset_to_dcat_no_scientific_metadata(session):
     assert "schema:additionalProperty" not in ld
 
 
-def test_map_shot_to_dcat_includes_scientific_metadata():
-    shot = Shot(
+def test_map_experiment_to_dcat_includes_scientific_metadata():
+    experiment = Experiment(
         id="30420",
-        device_name="MAST",
+        facility_name="MAST",
         scientific_metadata=[
             ScientificProperty(name="plasma_current", value=0.8, unit="MA"),
             ScientificProperty(name="confinement_mode", value="H-mode"),
         ],
     )
-    ld = resource(map_shot_to_dcat(shot, BASE))
+    ld = resource(map_experiment_to_dcat(experiment, BASE))
     assert ld["@type"] == "dcat:Catalog"
-    assert ld["@id"] == f"{BASE}/devices/MAST/shots/30420"
+    assert ld["@id"] == f"{BASE}/facilities/MAST/experiments/30420"
     props = ld.get("schema:additionalProperty")
     assert props is not None
     assert len(props) == 2
@@ -108,8 +109,8 @@ def test_map_shot_to_dcat_includes_scientific_metadata():
 
 
 def test_schema_namespace_in_context():
-    shot = Shot(id="1", device_name="D")
-    ld = map_shot_to_dcat(shot, BASE)
+    experiment = Experiment(id="1", facility_name="D")
+    ld = map_experiment_to_dcat(experiment, BASE)
     assert ld["@context"]["schema"] == "https://schema.org/"
 
 
@@ -247,28 +248,37 @@ def test_scientific_metadata_helper_omits_extent_when_absent():
 
 
 def test_time_namespace_in_context():
-    shot = Shot(id="1", device_name="D")
-    ld = map_shot_to_dcat(shot, BASE)
+    experiment = Experiment(id="1", facility_name="D")
+    ld = map_experiment_to_dcat(experiment, BASE)
     assert ld["@context"]["time"] == "http://www.w3.org/2006/time#"
 
 
-def test_shot_is_a_catalog_carrying_no_distribution():
-    """A shot groups data, it does not hold any.
+def test_experiment_is_a_catalog_carrying_no_distribution():
+    """An experiment groups data, it does not hold any.
 
-    ``dcat:Catalog`` is a kind of ``dcat:Dataset`` in DCAT 3, so a shot keeps
+    ``dcat:Catalog`` is a kind of ``dcat:Dataset`` in DCAT 3, so an experiment keeps
     every field it had before. What it must not have is a distribution, because
-    a shot has nothing to download.
+    an experiment has nothing to download.
     """
-    shot = Shot(id="30420", device_name="MAST", creator="MAST Team")
+    experiment = Experiment(id="30420", facility_name="MAST", creator="MAST Team")
 
-    ld = resource(map_shot_to_dcat(shot, BASE))
+    ld = resource(map_experiment_to_dcat(experiment, BASE))
 
     assert ld["@type"] == "dcat:Catalog"
     assert "dcat:distribution" not in ld
-    # There can be any number of datasets in a shot, so they are not listed here.
+    # There can be any number of datasets in an experiment, so they are not listed here.
     assert "dcat:dataset" not in ld
     # Properties valid on a Dataset remain valid on a Catalog.
     assert ld["creator"] == "MAST Team"
+
+
+def test_an_experiment_is_titled_in_its_facilitys_word():
+    facility = Facility(name="mast", experiment_label="shot")
+    experiment = Experiment(id="30420", facility_name="mast", facility=facility)
+
+    ld = resource(map_experiment_to_dcat(experiment, BASE))
+
+    assert ld["title"] == "Shot 30420"
 
 
 def test_a_group_publishes_the_properties_inside_it_under_its_value():
@@ -372,9 +382,9 @@ def test_a_group_extent_localises_the_group():
 
 def test_a_group_expands_to_property_value_nodes_not_literals():
     """A JSON-LD processor reads the nested properties as nodes it can query."""
-    shot = Shot(
+    experiment = Experiment(
         id="30421",
-        device_name="MAST",
+        facility_name="MAST",
         scientific_metadata=[
             ScientificProperty(
                 name="nbi",
@@ -382,11 +392,11 @@ def test_a_group_expands_to_property_value_nodes_not_literals():
             )
         ],
     )
-    expanded = jsonld.expand(map_shot_to_dcat(shot, BASE))
-    shot_node = next(
+    expanded = jsonld.expand(map_experiment_to_dcat(experiment, BASE))
+    experiment_node = next(
         node for node in expanded if "https://schema.org/additionalProperty" in node
     )
-    nbi = shot_node["https://schema.org/additionalProperty"][0]
+    nbi = experiment_node["https://schema.org/additionalProperty"][0]
     source = nbi["https://schema.org/value"][0]
 
     assert source["@type"] == ["https://schema.org/PropertyValue"]

@@ -5,14 +5,14 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
-from fds.models.shot import ShotCreate
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 MAST = "MAST"
 MAST_U = "MAST-U"
@@ -27,17 +27,19 @@ pytestmark = pytest.mark.usefixtures("annotated_api_catalogue")
 def annotated_api_catalogue_fixture(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
-    devices = DeviceService(session)
-    shots = ShotService(session)
+    facilities = FacilityService(session)
+    experiments = ExperimentService(session)
     datasets = DatasetService(session)
 
-    for device in (MAST, MAST_U, RIG):
-        devices.create(
-            DeviceCreate(name=device, type="Tokamak", access_level=AccessLevel.PUBLIC),
+    for facility in (MAST, MAST_U, RIG):
+        facilities.create(
+            FacilityCreate(
+                name=facility, type="Tokamak", access_level=AccessLevel.PUBLIC
+            ),
             admin_user,
         )
 
-    for device, shot_id, metadata in [
+    for facility, experiment_id, metadata in [
         (MAST, "30420", None),
         (
             MAST,
@@ -71,44 +73,44 @@ def annotated_api_catalogue_fixture(
         ),
         (RIG, "1002", [ScientificProperty(name="type", value="water")]),
     ]:
-        shots.create(
-            ShotCreate(
-                id=shot_id,
-                device_name=device,
+        experiments.create(
+            ExperimentCreate(
+                id=experiment_id,
+                facility_name=facility,
                 access_level=AccessLevel.PUBLIC,
                 scientific_metadata=metadata,
             ),
             admin_user,
         )
 
-    for shot_id in ("50000", "50001"):
+    for experiment_id in ("50000", "50001"):
         for name in ("equilibrium", "magnetics"):
             datasets.create(
                 DatasetCreate(
                     name=name,
                     level=2,
-                    device_name=MAST_U,
-                    shot_id=shot_id,
+                    facility_name=MAST_U,
+                    experiment_id=experiment_id,
                     access_level=AccessLevel.PUBLIC,
-                    url=f"s3://data/{shot_id}/{name}.nc",
+                    url=f"s3://data/{experiment_id}/{name}.nc",
                 ),
                 admin_user,
             )
     session.commit()
 
 
-def test_shots_filtered_by_annotation(test_client: TestClient):
-    """Use case: MAST shots that disrupted."""
+def test_experiments_filtered_by_annotation(test_client: TestClient):
+    """Use case: MAST experiments that disrupted."""
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots", params={"property": "disruption"}
+        f"/v1/facilities/{MAST}/experiments", params={"property": "disruption"}
     )
 
     assert resp.status_code == 200
     assert [s["id"] for s in resp.json()] == ["30421"]
 
 
-def test_shots_unfiltered_returns_everything(test_client: TestClient):
-    resp = test_client.get(f"/v1/devices/{MAST}/shots")
+def test_experiments_unfiltered_returns_everything(test_client: TestClient):
+    resp = test_client.get(f"/v1/facilities/{MAST}/experiments")
 
     assert resp.status_code == 200
     assert sorted(s["id"] for s in resp.json()) == ["30420", "30421"]
@@ -117,13 +119,13 @@ def test_shots_unfiltered_returns_everything(test_client: TestClient):
 def test_repeated_annotation_param_parses_as_a_list(test_client: TestClient):
     """`?annotation=a&annotation=b` must arrive as two annotations, ANDed."""
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots", params={"property": ["disruption", "elm"]}
+        f"/v1/facilities/{MAST}/experiments", params={"property": ["disruption", "elm"]}
     )
     assert resp.status_code == 200
     assert [s["id"] for s in resp.json()] == ["30421"]
 
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots",
+        f"/v1/facilities/{MAST}/experiments",
         params={"property": ["disruption", "sawtooth"]},
     )
     assert resp.status_code == 200
@@ -132,7 +134,7 @@ def test_repeated_annotation_param_parses_as_a_list(test_client: TestClient):
 
 def test_equality_annotation_filter(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots",
+        f"/v1/facilities/{MAST}/experiments",
         params={"property": "confinement_mode:H-mode"},
     )
     assert resp.status_code == 200
@@ -156,10 +158,10 @@ def test_a_number_matches_however_it_is_written(
     prop: str,
     expected: list[str],
 ):
-    ShotService(session).create(
-        ShotCreate(
+    ExperimentService(session).create(
+        ExperimentCreate(
             id="1003",
-            device_name=RIG,
+            facility_name=RIG,
             access_level=AccessLevel.PUBLIC,
             scientific_metadata=[ScientificProperty(name="leak_rate", value=1e-05)],
         ),
@@ -167,7 +169,9 @@ def test_a_number_matches_however_it_is_written(
     )
     session.commit()
 
-    resp = test_client.get(f"/v1/devices/{RIG}/shots", params={"property": prop})
+    resp = test_client.get(
+        f"/v1/facilities/{RIG}/experiments", params={"property": prop}
+    )
 
     assert resp.status_code == 200
     assert [s["id"] for s in resp.json()] == expected
@@ -176,7 +180,7 @@ def test_a_number_matches_however_it_is_written(
 def test_a_number_out_of_range_matches_nothing(test_client: TestClient):
     """Rather than fail the query when PostgreSQL cannot read it as a number."""
     resp = test_client.get(
-        f"/v1/devices/{RIG}/shots", params={"property": "type:1e999999999"}
+        f"/v1/facilities/{RIG}/experiments", params={"property": "type:1e999999999"}
     )
 
     assert resp.status_code == 200
@@ -185,32 +189,32 @@ def test_a_number_out_of_range_matches_nothing(test_client: TestClient):
 
 def test_malformed_annotation_returns_422(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots", params={"property": "disruption:"}
+        f"/v1/facilities/{MAST}/experiments", params={"property": "disruption:"}
     )
     assert resp.status_code == 422
 
 
-def test_datasets_filtered_by_shot_property(test_client: TestClient):
-    """Use case: equilibrium datasets from ELMy MAST-U shots, in one request."""
+def test_datasets_filtered_by_experiment_property(test_client: TestClient):
+    """Use case: equilibrium datasets from ELMy MAST-U experiments, in one request."""
     resp = test_client.get(
-        f"/v1/devices/{MAST_U}/datasets",
-        params={"name": "equilibrium", "shot_property": "elm"},
+        f"/v1/facilities/{MAST_U}/datasets",
+        params={"name": "equilibrium", "experiment_property": "elm"},
     )
 
     assert resp.status_code == 200
-    assert [(d["name"], d["shot_id"]) for d in resp.json()] == [
+    assert [(d["name"], d["experiment_id"]) for d in resp.json()] == [
         ("equilibrium", "50000")
     ]
 
 
 def test_datasets_name_filter_without_annotations(test_client: TestClient):
-    """Without shot_property, both shots' equilibrium datasets come back."""
+    """Without experiment_property, both experiments' equilibrium datasets come back."""
     resp = test_client.get(
-        f"/v1/devices/{MAST_U}/datasets", params={"name": "equilibrium"}
+        f"/v1/facilities/{MAST_U}/datasets", params={"name": "equilibrium"}
     )
 
     assert resp.status_code == 200
-    assert sorted(d["shot_id"] for d in resp.json()) == ["50000", "50001"]
+    assert sorted(d["experiment_id"] for d in resp.json()) == ["50000", "50001"]
 
 
 @pytest.fixture(name="annotated_collections")
@@ -233,8 +237,8 @@ def annotated_collections_fixture(
         collections.create(
             CollectionCreate(
                 name=name,
-                device_name=MAST_U,
-                shot_id="50000",
+                facility_name=MAST_U,
+                experiment_id="50000",
                 access_level=AccessLevel.PUBLIC,
                 scientific_metadata=metadata,
             ),
@@ -247,7 +251,7 @@ def annotated_collections_fixture(
 def test_collections_filtered_by_annotation(test_client: TestClient):
     """An Activity is discoverable because its bundle carries the claim, not the Activity."""
     resp = test_client.get(
-        f"/v1/devices/{MAST_U}/shots/50000/collections",
+        f"/v1/facilities/{MAST_U}/experiments/50000/collections",
         params={"property": "confinement_mode:H-mode"},
     )
 
@@ -258,7 +262,7 @@ def test_collections_filtered_by_annotation(test_client: TestClient):
 @pytest.mark.usefixtures("annotated_collections")
 def test_collections_filtered_by_annotation_presence(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST_U}/shots/50000/collections",
+        f"/v1/facilities/{MAST_U}/experiments/50000/collections",
         params={"property": "confinement_mode"},
     )
 
@@ -270,7 +274,7 @@ def test_collections_filtered_by_annotation_presence(test_client: TestClient):
 @pytest.mark.usefixtures("annotated_collections")
 def test_unannotated_collection_is_returned_when_unfiltered(test_client: TestClient):
     """A simulation nobody annotated is still listed; it is only absent from filtered results."""
-    resp = test_client.get(f"/v1/devices/{MAST_U}/shots/50000/collections")
+    resp = test_client.get(f"/v1/facilities/{MAST_U}/experiments/50000/collections")
 
     assert resp.status_code == 200
     assert "unannotated-run" in {c["name"] for c in resp.json()}
@@ -279,7 +283,7 @@ def test_unannotated_collection_is_returned_when_unfiltered(test_client: TestCli
 @pytest.mark.usefixtures("annotated_collections")
 def test_collection_scientific_metadata_round_trips(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST_U}/shots/50000/collections?name=jintrac-run-1"
+        f"/v1/facilities/{MAST_U}/experiments/50000/collections?name=jintrac-run-1"
     )
 
     assert resp.status_code == 200
@@ -299,8 +303,8 @@ def _prop(body: dict, name: str) -> dict:
     return match
 
 
-def test_shot_available_properties(test_client: TestClient):
-    resp = test_client.get(f"/v1/devices/{MAST}/shots/properties")
+def test_experiment_available_properties(test_client: TestClient):
+    resp = test_client.get(f"/v1/facilities/{MAST}/experiments/properties")
 
     assert resp.status_code == 200
     body = resp.json()
@@ -313,7 +317,7 @@ def test_shot_available_properties(test_client: TestClient):
 
 def test_properties_omit_fields_that_have_no_value(test_client: TestClient):
     """response_model_exclude_none, so absent means absent rather than null."""
-    body = test_client.get(f"/v1/devices/{MAST}/shots/properties").json()
+    body = test_client.get(f"/v1/facilities/{MAST}/experiments/properties").json()
     entry = _prop(body, "elm")
 
     assert "unit" not in entry
@@ -325,7 +329,8 @@ def test_properties_accept_the_same_parameter_as_the_listing(
     test_client: TestClient,
 ):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties", params={"property": "disruption"}
+        f"/v1/facilities/{MAST}/experiments/properties",
+        params={"property": "disruption"},
     )
 
     assert resp.status_code == 200
@@ -334,7 +339,7 @@ def test_properties_accept_the_same_parameter_as_the_listing(
 
 def test_property_values_can_be_capped(test_client: TestClient):
     body = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties", params={"max_values": 0}
+        f"/v1/facilities/{MAST}/experiments/properties", params={"max_values": 0}
     ).json()
 
     assert all("values" not in f for f in body["properties"])
@@ -343,39 +348,39 @@ def test_property_values_can_be_capped(test_client: TestClient):
 
 def test_properties_reject_an_out_of_range_cap(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties", params={"max_values": 999}
+        f"/v1/facilities/{MAST}/experiments/properties", params={"max_values": 999}
     )
 
     assert resp.status_code == 422
     assert "max_values" in resp.json()["detail"]
 
 
-def test_properties_for_an_unknown_device_are_a_404(test_client: TestClient):
-    resp = test_client.get("/v1/devices/NOT-A-DEVICE/shots/properties")
+def test_properties_for_an_unknown_facility_are_a_404(test_client: TestClient):
+    resp = test_client.get("/v1/facilities/NOT-A-FACILITY/experiments/properties")
 
     assert resp.status_code == 404
 
 
-def test_annotations_segment_does_not_bind_as_a_shot_id(test_client: TestClient):
-    """Route order: /shots/properties must not resolve to /shots/{shot_id}.
+def test_annotations_segment_does_not_bind_as_an_experiment_id(test_client: TestClient):
+    """Route order: /experiments/properties must not resolve to /experiments/{experiment_id}.
 
-    Both templates have one segment after /shots/, so declaring them the other
-    way round would answer this with a 404 for a shot called "annotations"
+    Both templates have one segment after /experiments/, so declaring them the other
+    way round would answer this with a 404 for an experiment called "annotations"
     rather than with properties, and nothing else would notice.
     """
-    properties = test_client.get(f"/v1/devices/{MAST}/shots/properties")
+    properties = test_client.get(f"/v1/facilities/{MAST}/experiments/properties")
     assert properties.status_code == 200
     assert "properties" in properties.json()
 
-    shot = test_client.get(f"/v1/devices/{MAST}/shots/30421")
-    assert shot.status_code == 200
-    assert shot.json()["id"] == "30421"
+    experiment = test_client.get(f"/v1/facilities/{MAST}/experiments/30421")
+    assert experiment.status_code == 200
+    assert experiment.json()["id"] == "30421"
 
 
 def test_two_values_of_one_name_widen_the_listing(test_client: TestClient):
     """Selecting two values of one property means either, not neither."""
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots",
+        f"/v1/facilities/{MAST}/experiments",
         params={"property": ["confinement_mode:H-mode", "elm:type-I"]},
     )
 
@@ -384,7 +389,7 @@ def test_two_values_of_one_name_widen_the_listing(test_client: TestClient):
 
 
 def test_properties_report_a_kind_for_every_name(test_client: TestClient):
-    body = test_client.get(f"/v1/devices/{MAST}/shots/properties").json()
+    body = test_client.get(f"/v1/facilities/{MAST}/experiments/properties").json()
 
     assert {f["name"]: f["kind"] for f in body["properties"]} == {
         "confinement_mode": "term",
@@ -396,7 +401,7 @@ def test_properties_report_a_kind_for_every_name(test_client: TestClient):
 def test_range_bounds_filter_the_listing(test_client: TestClient):
     """Non-numeric values under other names must not break the cast."""
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots", params={"property_min": "disruption:0"}
+        f"/v1/facilities/{MAST}/experiments", params={"property_min": "disruption:0"}
     )
 
     assert resp.status_code == 200
@@ -404,7 +409,7 @@ def test_range_bounds_filter_the_listing(test_client: TestClient):
 
 def test_a_malformed_range_bound_returns_422(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties",
+        f"/v1/facilities/{MAST}/experiments/properties",
         params={"property_min": "plasma_current_max:not-a-number"},
     )
 
@@ -414,7 +419,7 @@ def test_a_malformed_range_bound_returns_422(test_client: TestClient):
 
 def test_annotation_values_sub_resource(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties/confinement_mode/values"
+        f"/v1/facilities/{MAST}/experiments/properties/confinement_mode/values"
     )
 
     assert resp.status_code == 200
@@ -423,42 +428,50 @@ def test_annotation_values_sub_resource(test_client: TestClient):
     assert body["values"] == [{"value": "H-mode", "records": 1}]
 
 
-def test_values_path_does_not_bind_as_a_shot_id(test_client: TestClient):
-    """Route order again: /shots/properties/{name}/values must not be a shot."""
+def test_values_path_does_not_bind_as_an_experiment_id(test_client: TestClient):
+    """Route order again: /experiments/properties/{name}/values must not be an experiment."""
     assert (
-        test_client.get(f"/v1/devices/{MAST}/shots/properties/elm/values").status_code
+        test_client.get(
+            f"/v1/facilities/{MAST}/experiments/properties/elm/values"
+        ).status_code
         == 200
     )
-    assert test_client.get(f"/v1/devices/{MAST}/shots/30421").status_code == 200
+    assert (
+        test_client.get(f"/v1/facilities/{MAST}/experiments/30421").status_code == 200
+    )
 
 
-def test_shots_filtered_by_id_prefix(test_client: TestClient):
-    """Use case: typing the start of a shot ID to find it."""
-    resp = test_client.get(f"/v1/devices/{MAST}/shots", params={"id_prefix": "30421"})
+def test_experiments_filtered_by_id_prefix(test_client: TestClient):
+    """Use case: typing the start of an experiment ID to find it."""
+    resp = test_client.get(
+        f"/v1/facilities/{MAST}/experiments", params={"id_prefix": "30421"}
+    )
 
     assert resp.status_code == 200
     assert [s["id"] for s in resp.json()] == ["30421"]
 
 
 def test_id_prefix_is_not_a_like_pattern(test_client: TestClient):
-    resp = test_client.get(f"/v1/devices/{MAST}/shots", params={"id_prefix": "3042_"})
+    resp = test_client.get(
+        f"/v1/facilities/{MAST}/experiments", params={"id_prefix": "3042_"}
+    )
 
     assert resp.status_code == 200
     assert resp.json() == []
 
 
-def test_properties_count_the_shots_an_id_prefix_matches(test_client: TestClient):
+def test_properties_count_the_experiments_an_id_prefix_matches(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{MAST}/shots/properties", params={"id_prefix": "30421"}
+        f"/v1/facilities/{MAST}/experiments/properties", params={"id_prefix": "30421"}
     )
 
     assert resp.status_code == 200
     assert resp.json()["total"] == 1
 
 
-def test_shots_filtered_by_a_path(test_client: TestClient):
+def test_experiments_filtered_by_a_path(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{RIG}/shots",
+        f"/v1/facilities/{RIG}/experiments",
         params={"property": "coolant.type:water"},
     )
 
@@ -466,9 +479,9 @@ def test_shots_filtered_by_a_path(test_client: TestClient):
     assert [s["id"] for s in resp.json()] == ["1001"]
 
 
-def test_shots_filtered_by_a_range_on_a_path(test_client: TestClient):
+def test_experiments_filtered_by_a_range_on_a_path(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{RIG}/shots",
+        f"/v1/facilities/{RIG}/experiments",
         params={"property_min": "coolant.thermocouple.max:800"},
     )
 
@@ -476,7 +489,7 @@ def test_shots_filtered_by_a_range_on_a_path(test_client: TestClient):
 
 
 def test_properties_list_a_group_by_the_paths_inside_it(test_client: TestClient):
-    body = test_client.get(f"/v1/devices/{RIG}/shots/properties").json()
+    body = test_client.get(f"/v1/facilities/{RIG}/experiments/properties").json()
 
     assert {f["name"] for f in body["properties"]} == {
         "coolant.type",
@@ -488,7 +501,7 @@ def test_properties_list_a_group_by_the_paths_inside_it(test_client: TestClient)
 
 def test_values_of_a_path(test_client: TestClient):
     resp = test_client.get(
-        f"/v1/devices/{RIG}/shots/properties/coolant.thermocouple.max/values"
+        f"/v1/facilities/{RIG}/experiments/properties/coolant.thermocouple.max/values"
     )
 
     assert resp.status_code == 200
@@ -501,7 +514,7 @@ def test_values_of_a_path(test_client: TestClient):
 
 def test_properties_keep_constant_ones_when_asked(test_client: TestClient):
     """Scoped to 1001, every property inside its coolant has one value."""
-    url = f"/v1/devices/{RIG}/shots/properties"
+    url = f"/v1/facilities/{RIG}/experiments/properties"
     scoped = {"property": "coolant.type:water"}
 
     dropped = test_client.get(url, params=scoped).json()

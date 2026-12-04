@@ -5,9 +5,9 @@ from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
 from fds.core.config import TrustedIdP, config
-from fds.models.device import DeviceCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.services.device_service import DeviceService
+from fds.services.facility_service import FacilityService
 
 METADATA = "http://testserver/.well-known/oauth-protected-resource"
 
@@ -78,13 +78,13 @@ def test_the_mcp_server_has_a_document_naming_its_own_address(
 def test_a_refusal_without_a_token_says_where_to_get_one(
     test_client: TestClient, session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="jet", type="Tokamak", access_level=AccessLevel.RESTRICTED),
+    FacilityService(session).create(
+        FacilityCreate(name="jet", type="Tokamak", access_level=AccessLevel.RESTRICTED),
         user=admin_user,
     )
     session.commit()
 
-    response = test_client.get("/v1/devices/jet")
+    response = test_client.get("/v1/facilities/jet")
 
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == (
@@ -94,7 +94,7 @@ def test_a_refusal_without_a_token_says_where_to_get_one(
 
 def test_a_token_fds_cannot_read_is_refused_as_invalid(test_client: TestClient):
     response = test_client.get(
-        "/v1/devices/", headers={"Authorization": "Bearer not-a-token"}
+        "/v1/facilities/", headers={"Authorization": "Bearer not-a-token"}
     )
 
     assert response.status_code == 401
@@ -109,13 +109,13 @@ def test_a_signed_in_caller_without_the_role_is_told_their_scope_is_insufficient
     admin_user: AuthenticatedUser,
     non_admin_user_token: dict,
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="mast", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="mast", type="Tokamak"), user=admin_user
     )
     session.commit()
 
     response = test_client.post(
-        "/v1/devices/mast/shots/",
+        "/v1/facilities/mast/experiments/",
         json={"id": "30420", "access_level": "public"},
         headers=non_admin_user_token,
     )

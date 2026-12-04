@@ -6,8 +6,8 @@ from fds.api.deps import (
     CollectionServiceDep,
     CurrentUserDep,
     DatasetServiceDep,
-    DeviceServiceDep,
-    ShotServiceDep,
+    ExperimentServiceDep,
+    FacilityServiceDep,
     SourceServiceDep,
 )
 from fds.api.negotiation import JSONLDResponse
@@ -16,14 +16,14 @@ from fds.services.identifiers import (
     CATALOG,
     COLLECTION,
     DATASET,
-    DEVICE,
-    SHOT,
+    EXPERIMENT,
+    FACILITY,
     SOURCE,
 )
 from fds.services.jsonld import (
     map_catalog_to_dcat,
-    map_device_to_dcat,
-    map_shot_to_dcat,
+    map_experiment_to_dcat,
+    map_facility_to_dcat,
     map_source_to_dcat,
 )
 
@@ -31,27 +31,27 @@ from fds.services.jsonld import (
 router = APIRouter(tags=["identifiers"], default_response_class=JSONLDResponse)
 
 
-@router.get(DEVICE, summary="The device this URI names")
-def resolve_device(
+@router.get(FACILITY, summary="The facility this URI names")
+def resolve_facility(
     name: str,
-    device_service: DeviceServiceDep,
+    facility_service: FacilityServiceDep,
     user: CurrentUserDep,
     base: BaseURLDep,
 ) -> JSONLDResponse:
-    device = device_service.get_by_name(name, user=user)
-    return JSONLDResponse(map_device_to_dcat(device, base))
+    facility = facility_service.get_by_name(name, user=user)
+    return JSONLDResponse(map_facility_to_dcat(facility, base))
 
 
-@router.get(SHOT, summary="The shot this URI names")
-def resolve_shot(
+@router.get(EXPERIMENT, summary="The experiment this URI names")
+def resolve_experiment(
     name: str,
-    shot_id: str,
-    shot_service: ShotServiceDep,
+    experiment_id: str,
+    experiment_service: ExperimentServiceDep,
     user: CurrentUserDep,
     base: BaseURLDep,
 ) -> JSONLDResponse:
-    shot = shot_service.get_by_device_name(shot_id, name, user)
-    return JSONLDResponse(map_shot_to_dcat(shot, base))
+    experiment = experiment_service.get_by_facility_name(experiment_id, name, user)
+    return JSONLDResponse(map_experiment_to_dcat(experiment, base))
 
 
 @router.get(DATASET, summary="The dataset this URI names")
@@ -97,10 +97,10 @@ def resolve_activity(
 
 @router.get(CATALOG, summary="The catalogue of everything this FDS holds")
 def resolve_catalog(
-    device_service: DeviceServiceDep,
+    facility_service: FacilityServiceDep,
     user: CurrentUserDep,
     base: BaseURLDep,
 ) -> JSONLDResponse:
     return JSONLDResponse(
-        map_catalog_to_dcat(device_service.get_multi(user=user), base)
+        map_catalog_to_dcat(facility_service.get_multi(user=user), base)
     )

@@ -6,7 +6,7 @@ The core discovery object. A **Dataset** is the abstract metadata entity describ
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | string | Yes | Short name, unique within its scope (e.g. `equilibrium`). Renaming follows creation uniqueness rules: conflicts within the same device/shot context return 409. Different activities, or different catalogue origins for datasets without an activity, may share a name. `PATCH` rejects `null` with 422 |
+| `name` | string | Yes | Short name, unique within its scope (e.g. `equilibrium`). Renaming follows creation uniqueness rules: conflicts within the same facility/experiment context return 409. Different activities, or different catalogue origins for datasets without an activity, may share a name. `PATCH` rejects `null` with 422 |
 | `url` | string | No | Physical location (`s3://`, `gs://`, `az://`), taken from the primary Distribution and absent if none exists yet |
 | `group` | string | No | Group inside the file at `url` that holds the dataset, taken from the primary Distribution |
 | `ref` | string | No | Point in the history of the store at `url` that holds the data, such as an Icechunk tag, taken from the primary Distribution |
@@ -25,7 +25,7 @@ The core discovery object. A **Dataset** is the abstract metadata entity describ
 | `scientific_metadata` | list | No | Diagnostic-specific parameters, see [Scientific metadata](index.md#scientific-metadata) below |
 | `activity_id` | integer | No | FK to the Activity that produced this dataset (provenance) |
 | `derived_from` | list | No | Upstream entities this dataset was built from, see below |
-| `replaces` | list | No | Ids of the earlier versions this dataset replaces, filed in the same device and shot. See [Changes & Versions](versions.md#when-the-data-changes) |
+| `replaces` | list | No | Ids of the earlier versions this dataset replaces, filed in the same facility and experiment. See [Changes & Versions](versions.md#when-the-data-changes) |
 | `replaced_by` | list | Read-only | Ids of the datasets that replace this one, giving only those you may read |
 | `annotates` | string | No | For an annotation dataset: the property it localises (see [Annotation datasets](reference-datasets.md#annotation-datasets)) |
 | `subject_dataset` | integer | No | For a dataset-frame annotation: the id of the source dataset it localises a property in |
@@ -106,7 +106,7 @@ same call:
 === "curl"
 
     ```bash
-    curl -X POST "$API/devices/mast/shots/30421/datasets" \
+    curl -X POST "$API/facilities/mast/experiments/30421/datasets" \
       -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
       -d '{"name": "equilibrium",
            "url": "s3://fds-data/shots/30421/equilibrium",
@@ -117,7 +117,7 @@ same call:
 
     ```python
     requests.post(
-        f"{API}/devices/mast/shots/30421/datasets",
+        f"{API}/facilities/mast/experiments/30421/datasets",
         headers=headers,
         json={
             "name": "equilibrium",
@@ -132,7 +132,7 @@ same call:
 
     ```python
     httpx2.post(
-        f"{API}/devices/mast/shots/30421/datasets",
+        f"{API}/facilities/mast/experiments/30421/datasets",
         headers=headers,
         json={
             "name": "equilibrium",
@@ -146,7 +146,7 @@ same call:
 === "JavaScript (fetch)"
 
     ```javascript
-    await fetch(`${API}/devices/mast/shots/30421/datasets`, {
+    await fetch(`${API}/facilities/mast/experiments/30421/datasets`, {
       method: "POST",
       headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -163,40 +163,40 @@ same call:
 | Route | Returns |
 | --- | --- |
 | `GET /datasets` | Every dataset in the catalogue |
-| `GET /devices/{device}/datasets` | Every dataset the device hosts, shot-level and device-level |
-| `GET /devices/{device}/shots/{shot}/datasets` | The datasets of one shot |
+| `GET /facilities/{facility}/datasets` | Every dataset the facility hosts, experiment-level and facility-level |
+| `GET /facilities/{facility}/experiments/{experiment}/datasets` | The datasets of one experiment |
 
-A dataset is attached to a shot, to a device as a whole, or to neither, in which case it is global. The first two routes list all of these by default. Add `scope` to list only one kind:
+A dataset is attached to an experiment, to a facility as a whole, or to neither, in which case it is global. The first two routes list all of these by default. Add `scope` to list only one kind:
 
 | `scope` | Lists |
 | --- | --- |
 | `all` (default) | Every dataset the route covers |
 | `global` | Global datasets. Only `GET /datasets` accepts this |
-| `device` | Datasets attached to a device as a whole, not to a shot |
-| `shot` | Datasets attached to a shot |
+| `facility` | Datasets attached to a facility as a whole, not to an experiment |
+| `experiment` | Datasets attached to an experiment |
 
 ```bash
 curl "$API/datasets?scope=global"                # global datasets
-curl "$API/devices/mast/datasets"                # everything mast hosts
-curl "$API/devices/mast/datasets?scope=device"   # general device-level Datasets
+curl "$API/facilities/mast/datasets"                # everything mast hosts
+curl "$API/facilities/mast/datasets?scope=facility"   # general facility-level Datasets
 ```
 
-A device-level `Dataset` describes the machine rather than a single experiment. Geometry and calibration data are examples of this.
+A facility-level `Dataset` describes the machine rather than a single experiment. Geometry and calibration data are examples of this.
 
-Listings are paged with `offset` and `limit` (default 100, at most 1000) and returned in a stable order, so paging through a device covers it exactly once. Pages hold only datasets the caller can read, so a page shorter than `limit` is the last.
+Listings are paged with `offset` and `limit` (default 100, at most 1000) and returned in a stable order, so paging through a facility covers it exactly once. Pages hold only datasets the caller can read, so a page shorter than `limit` is the last.
 
-A `Dataset` can also link to **reference geometry**. A `Dataset` declares the geometry it needs via `geometry_references`, or a `Device`-level `Dataset` *provides* geometry via `geometry_roles` and `applies_to`. The same machinery carries **reference calibration**: a `Dataset` names the calibration it needs via `calibration_references`, and a `Device`-level `Dataset` provides it via `calibration_roles`, `calibration_stage`, and `applies_to`. Unlike geometry, calibration can resolve to an ordered chain of stages. See [Reference Datasets](reference-datasets.md).
+A `Dataset` can also link to **reference geometry**. A `Dataset` declares the geometry it needs via `geometry_references`, or a `Facility`-level `Dataset` *provides* geometry via `geometry_roles` and `applies_to`. The same machinery carries **reference calibration**: a `Dataset` names the calibration it needs via `calibration_references`, and a `Facility`-level `Dataset` provides it via `calibration_roles`, `calibration_stage`, and `applies_to`. Unlike geometry, calibration can resolve to an ordered chain of stages. See [Reference Datasets](reference-datasets.md).
 
 ### Listing and filtering
 
-The dataset lists accept a `name` filter, a `property` filter on the dataset's own `scientific_metadata`, and a `shot_property` filter on a property carried by its *parent shot*:
+The dataset lists accept a `name` filter, a `property` filter on the dataset's own `scientific_metadata`, and an `experiment_property` filter on a property carried by its *parent experiment*:
 
 ```text
-GET /v1/devices/mastu/datasets?name=equilibrium
-GET /v1/devices/mastu/datasets?name=equilibrium&shot_property=elm
+GET /v1/facilities/mastu/datasets?name=equilibrium
+GET /v1/facilities/mastu/datasets?name=equilibrium&experiment_property=elm
 ```
 
-The second form answers a question spanning both levels ("equilibrium datasets from shots that had an ELM train") in one request. Datasets that don't belong to a shot never match a `shot_property` filter. Shot- and device-scoped dataset lists accept `property` on the same terms. See [Finding annotated records](index.md#finding-annotated-records).
+The second form answers a question spanning both levels ("equilibrium datasets from experiments that had an ELM train") in one request. Datasets that don't belong to an experiment never match an `experiment_property` filter. Experiment- and facility-scoped dataset lists accept `property` on the same terms. See [Finding annotated records](index.md#finding-annotated-records).
 
 Every dataset listing can also be filtered by the Activity that generated each dataset, the one its `activity_id` names:
 
@@ -209,7 +209,7 @@ Every dataset listing can also be filtered by the Activity that generated each d
 ```text
 GET /v1/datasets?activity_id=12                                     # what Activity 12 generated
 GET /v1/datasets?activity_type=simulation&source=jintrac            # every JINTRAC output
-GET /v1/devices/mast/shots/30420/datasets?activity_type=simulation  # simulated data for one shot
+GET /v1/facilities/mast/experiments/30420/datasets?activity_type=simulation  # simulated data for one experiment
 ```
 
 A dataset with no `activity_id` never matches these filters.
@@ -268,7 +268,7 @@ Multiple distributions are supported when the same data is available in more tha
 
 ### A file holding several datasets
 
-HDF5 and NetCDF files often hold several datasets as groups, for example one file per shot with a group for each IMAS IDS. Register each dataset's distribution with the file's `url` and the dataset's `group`:
+HDF5 and NetCDF files often hold several datasets as groups, for example one file per experiment with a group for each IMAS IDS. Register each dataset's distribution with the file's `url` and the dataset's `group`:
 
 ```json
 {
@@ -312,7 +312,7 @@ session = repo.readonly_session(tag="v1")
 ds = xr.open_zarr(session.store, group="thomson_scattering", consolidated=False)
 ```
 
-`ref` is for stores that name their versions outside the URL, as Icechunk does. Leave it unset when `url` alone says what to open. For an Icechunk repository that is the tip of branch `main`, its newest data, which suits data meant to keep changing, such as a store that grows as shots are added. Some stores name a version in the URL itself, such as a commit id in the path: register that URL and leave `ref` unset. FDS stores `ref` as given and does not check that it exists. Name a tag rather than a snapshot id: expiring old snapshots keeps tagged ones, while an untagged snapshot can be expired and its data deleted. [Changes & Versions](versions.md#when-the-data-changes) shows how a ref keeps an earlier version readable after the store is corrected.
+`ref` is for stores that name their versions outside the URL, as Icechunk does. Leave it unset when `url` alone says what to open. For an Icechunk repository that is the tip of branch `main`, its newest data, which suits data meant to keep changing, such as a store that grows as experiments are added. Some stores name a version in the URL itself, such as a commit id in the path: register that URL and leave `ref` unset. FDS stores `ref` as given and does not check that it exists. Name a tag rather than a snapshot id: expiring old snapshots keeps tagged ones, while an untagged snapshot can be expired and its data deleted. [Changes & Versions](versions.md#when-the-data-changes) shows how a ref keeps an earlier version readable after the store is corrected.
 
 ### The same data in another schema
 

@@ -12,7 +12,7 @@ export function pageUrl(url: string, index: number, pageSize: number): string {
  * A listing read one page at a time and accumulated, for endless scroll.
  *
  * A short page is the end. The listings return no total, and a caller that has
- * one (the shot count) has it for the whole filter rather than for what has
+ * one (the experiment count) has it for the whole filter rather than for what has
  * loaded, so the page length is the only signal that works for every list.
  *
  * Changing `url` starts again from the first page: SWR keys the pages on it, so

@@ -25,8 +25,10 @@ def test_names_are_paths_under_the_base(names: Identifiers):
     assert names.collection(6) == f"{BASE}/collections/6"
     assert names.source(1) == f"{BASE}/sources/1"
     assert names.activity(6) == f"{BASE}/activities/6"
-    assert names.device("mast") == f"{BASE}/devices/mast"
-    assert names.shot("mast", "30420") == f"{BASE}/devices/mast/shots/30420"
+    assert names.facility("mast") == f"{BASE}/facilities/mast"
+    assert (
+        names.experiment("mast", "30420") == f"{BASE}/facilities/mast/experiments/30420"
+    )
 
 
 def test_no_name_carries_an_api_version(names: Identifiers):
@@ -36,8 +38,8 @@ def test_no_name_carries_an_api_version(names: Identifiers):
         names.collection(1),
         names.source(1),
         names.activity(1),
-        names.device("mast"),
-        names.shot("mast", "1"),
+        names.facility("mast"),
+        names.experiment("mast", "1"),
     ]
     assert not any("/v1/" in name for name in published)
 
@@ -55,8 +57,8 @@ def test_every_name_has_a_route_that_answers_it(names: Identifiers):
         names.collection(6),
         names.source(1),
         names.activity(6),
-        names.device("mast"),
-        names.shot("mast", "30420"),
+        names.facility("mast"),
+        names.experiment("mast", "30420"),
     ):
         path = name.removeprefix(BASE)
         # The route is a template, so compare shapes rather than the filled path.

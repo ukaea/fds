@@ -12,13 +12,13 @@ from fds.auth.access_control import (
     validate_allowed_idps,
 )
 from fds.auth.permissions import check_sets_write_roles
-from fds.core.naming import normalise_device_name
+from fds.core.naming import normalise_facility_name
 from fds.models.activity import Activity
-from fds.models.device import Device
+from fds.models.facility import Facility
 from fds.models.identity import AuthenticatedUser
 from fds.models.source import Source, SourceCreate, SourceRead, SourceUpdate
 from fds.services.base_service import BaseService
-from fds.services.exceptions import ConflictError, DeviceNotFoundError
+from fds.services.exceptions import ConflictError, FacilityNotFoundError
 from fds.services.visibility import read_page, readable_clause, readable_only
 
 
@@ -74,9 +74,9 @@ class SourceService(BaseService[Source, SourceCreate, SourceUpdate]):
         super().__init__(model=Source, session=session)
 
     def to_read_model(self, source: Source) -> SourceRead:
-        """Convert a Source ORM model to a SourceRead model with device_name."""
+        """Convert a Source ORM model to a SourceRead model with facility_name."""
         source_data = source.model_dump()
-        source_data["device_name"] = source.device.name if source.device else None
+        source_data["facility_name"] = source.facility.name if source.facility else None
         return SourceRead.model_validate(source_data)
 
     def to_read_models(self, sources: Sequence[Source]) -> list[SourceRead]:
@@ -84,25 +84,27 @@ class SourceService(BaseService[Source, SourceCreate, SourceUpdate]):
 
     def create(self, obj_in: SourceCreate, user: AuthenticatedUser) -> Source:
         """
-        Create a new source. A source linked to a device needs one of the
-        device's write roles; one linked to no device needs fds-admin.
+        Create a new source. A source linked to a facility needs one of the
+        facility's write roles; one linked to no facility needs fds-admin.
         """
         validate_allowed_idps(obj_in.allowed_idps)
-        device_id = None
-        obj_in.device_name = normalise_device_name(obj_in.device_name)
-        if obj_in.device_name:
-            device = self.session.exec(
-                select(Device).where(Device.name == obj_in.device_name)
+        facility_id = None
+        obj_in.facility_name = normalise_facility_name(obj_in.facility_name)
+        if obj_in.facility_name:
+            facility = self.session.exec(
+                select(Facility).where(Facility.name == obj_in.facility_name)
             ).first()
-            if not device:
-                raise DeviceNotFoundError(f"Device '{obj_in.device_name}' not found")
-            device_id = device.id
-        check_create(self.session, user, obj_in.device_name)
+            if not facility:
+                raise FacilityNotFoundError(
+                    f"Facility '{obj_in.facility_name}' not found"
+                )
+            facility_id = facility.id
+        check_create(self.session, user, obj_in.facility_name)
         check_sets_write_roles(user, obj_in.write_roles)
 
-        # Convert to dict and exclude device_name since it's not in the Source table
-        source_data = obj_in.model_dump(exclude={"device_name"})
-        source_data["device_id"] = device_id
+        # Convert to dict and exclude facility_name since it's not in the Source table
+        source_data = obj_in.model_dump(exclude={"facility_name"})
+        source_data["facility_id"] = facility_id
 
         db_obj = Source.model_validate(source_data)
         self.session.add(db_obj)
@@ -154,23 +156,27 @@ class SourceService(BaseService[Source, SourceCreate, SourceUpdate]):
             self.session, Source, statement, user, offset=offset, limit=limit
         )
 
-    def get_for_device(
+    def get_for_facility(
         self,
-        device_name: str,
+        facility_name: str,
         user: AuthenticatedUser,
         offset: int = 0,
         limit: int = 100,
     ) -> Sequence[Source]:
         """
-        Retrieve sources associated with a specific device by name.
+        Retrieve sources associated with a specific facility by name.
         """
-        device = self.session.exec(
-            select(Device).where(Device.name == normalise_device_name(device_name))
+        facility = self.session.exec(
+            select(Facility).where(
+                Facility.name == normalise_facility_name(facility_name)
+            )
         ).first()
-        if not device:
-            raise DeviceNotFoundError(f"Device '{device_name}' not found")
+        if not facility:
+            raise FacilityNotFoundError(f"Facility '{facility_name}' not found")
         statement = (
-            select(Source).where(Source.device_id == device.id).order_by(col(Source.id))
+            select(Source)
+            .where(Source.facility_id == facility.id)
+            .order_by(col(Source.id))
         )
         return read_page(
             self.session, Source, statement, user, offset=offset, limit=limit

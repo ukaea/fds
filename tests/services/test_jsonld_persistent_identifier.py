@@ -2,14 +2,14 @@ import pytest
 
 from fds.models.collection import Collection
 from fds.models.dataset import Dataset
-from fds.models.device import Device
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.source import Source, SourceKind
 from fds.services.jsonld import (
     map_collection_to_dcat,
     map_dataset_to_dcat,
-    map_device_to_dcat,
-    map_shot_to_dcat,
+    map_experiment_to_dcat,
+    map_facility_to_dcat,
     map_source_to_dcat,
 )
 from tests.conftest import resource
@@ -65,11 +65,11 @@ PID = "doi:10.5072/fds.x"
 @pytest.mark.parametrize(
     "document",
     [
-        lambda: map_device_to_dcat(
-            Device(name="mast", persistent_identifier=PID), BASE
+        lambda: map_facility_to_dcat(
+            Facility(name="mast", persistent_identifier=PID), BASE
         ),
-        lambda: map_shot_to_dcat(
-            Shot(id="1", device_name="mast", persistent_identifier=PID), BASE
+        lambda: map_experiment_to_dcat(
+            Experiment(id="1", facility_name="mast", persistent_identifier=PID), BASE
         ),
         lambda: map_collection_to_dcat(
             Collection(id=3, name="c", persistent_identifier=PID),
@@ -93,7 +93,7 @@ PID = "doi:10.5072/fds.x"
             BASE,
         ),
     ],
-    ids=["device", "shot", "collection", "agent", "instrument"],
+    ids=["facility", "experiment", "collection", "agent", "instrument"],
 )
 def test_every_citable_record_publishes_its_identifier(document):
     node = document()

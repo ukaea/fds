@@ -14,8 +14,8 @@ from fds.api.deps import (
     SourceServiceDep,
 )
 from fds.api.listings import (
+    DatasetExperimentSpanFilters,
     DatasetIncludes,
-    DatasetShotSpanFilters,
     LocalFilters,
 )
 from fds.api.negotiation import (
@@ -36,7 +36,7 @@ from fds.models.distribution import (
     DistributionRead,
     DistributionUpdate,
 )
-from fds.models.scope import CatalogueScope, DeviceScope
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.models.source import SourceRead
 
 router = APIRouter()
@@ -76,16 +76,16 @@ def read_datasets_global(
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[DatasetShotSpanFilters, Query()],
+    span: Annotated[DatasetExperimentSpanFilters, Query()],
     includes: Annotated[DatasetIncludes, Query()],
 ) -> list[DatasetRead] | JSONLDResponse:
     """
     Retrieve every dataset accessible to the current user.
 
-    A dataset is attached to a shot, to a device as a whole, or to neither, in
+    A dataset is attached to an experiment, to a facility as a whole, or to neither, in
     which case it is global. All of them are listed unless `scope` asks for one
-    kind: `global`, `device` or `shot`. To scope to a single device, use
-    `/devices/{device_name}/datasets`.
+    kind: `global`, `facility` or `experiment`. To scope to a single facility, use
+    `/facilities/{facility_name}/datasets`.
 
     With `Accept: application/ld+json` the page is one JSON-LD document whose
     `@graph` holds each dataset's `dcat:Dataset` node, in listing order.
@@ -114,60 +114,60 @@ def read_datasets_global(
 
 
 @router.post(
-    "/devices/{device_name}/datasets",
+    "/facilities/{facility_name}/datasets",
     response_model=DatasetRead,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
 )
-def create_dataset_device(
+def create_dataset_facility(
     *,
-    device_name: str,
+    facility_name: str,
     dataset_service: DatasetServiceDep,
     dataset_in: DatasetCreate,
     user: CurrentUserDep,
 ) -> DatasetRead:
     """
-    Create a dataset for a specific device context.
+    Create a dataset for a specific facility context.
     """
-    dataset_in.device_name = device_name
+    dataset_in.facility_name = facility_name
     dataset = dataset_service.create(dataset_in, user)
     return dataset_service.to_read_model(dataset)
 
 
 @router.post(
-    "/devices/{device_name}/shots/{shot_id}/datasets",
+    "/facilities/{facility_name}/experiments/{experiment_id}/datasets",
     response_model=DatasetRead,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
 )
-def create_dataset_shot(
+def create_dataset_experiment(
     *,
-    device_name: str,
-    shot_id: str,
+    facility_name: str,
+    experiment_id: str,
     dataset_service: DatasetServiceDep,
     dataset_in: DatasetCreate,
     user: CurrentUserDep,
 ) -> DatasetRead:
     """
-    Create a dataset for a specific shot context.
+    Create a dataset for a specific experiment context.
     """
-    dataset_in.device_name = device_name
-    dataset_in.shot_id = shot_id
+    dataset_in.facility_name = facility_name
+    dataset_in.experiment_id = experiment_id
     dataset = dataset_service.create(dataset_in, user)
     return dataset_service.to_read_model(dataset)
 
 
 @router.get(
-    "/devices/{device_name}/shots/{shot_id}/datasets",
+    "/facilities/{facility_name}/experiments/{experiment_id}/datasets",
     response_model=list[DatasetRead],
     response_model_exclude_none=True,
     responses=JSONLD_ALTERNATIVE,
 )
-def read_datasets_shot(
+def read_datasets_experiment(
     *,
     answer: AnswerDep,
-    device_name: str,
-    shot_id: str,
+    facility_name: str,
+    experiment_id: str,
     dataset_service: DatasetServiceDep,
     user: CurrentUserDep,
     offset: Offset = 0,
@@ -176,7 +176,7 @@ def read_datasets_shot(
     includes: Annotated[DatasetIncludes, Query()],
 ) -> list[DatasetRead] | JSONLDResponse:
     """
-    Retrieve all datasets for a specific shot.
+    Retrieve all datasets for a specific experiment.
 
     Several datasets can share a name when different Activities produced them,
     so `?name=equilibrium&source=efit` picks out EFIT's.
@@ -184,9 +184,9 @@ def read_datasets_shot(
     With `Accept: application/ld+json` the page is one JSON-LD document whose
     `@graph` holds each dataset's `dcat:Dataset` node, in listing order.
     """
-    datasets = dataset_service.get_datasets_for_shot(
-        shot_id,
-        device_name,
+    datasets = dataset_service.get_datasets_for_experiment(
+        experiment_id,
+        facility_name,
         user=user,
         offset=offset,
         limit=limit,
@@ -225,7 +225,7 @@ def read_dataset(
     Retrieve a single dataset by its ID.
 
     To find a dataset by name, filter a listing:
-    `GET /devices/mast/shots/30421/datasets?name=equilibrium`.
+    `GET /facilities/mast/experiments/30421/datasets?name=equilibrium`.
 
     Supports Content Negotiation:
     - Accept: application/ld+json -> Returns DCAT Metadata
@@ -248,38 +248,38 @@ def read_dataset(
 
 
 @router.get(
-    "/devices/{device_name}/datasets",
+    "/facilities/{facility_name}/datasets",
     response_model=list[DatasetRead],
     response_model_exclude_none=True,
     responses=JSONLD_ALTERNATIVE,
 )
-def read_datasets_device(
+def read_datasets_facility(
     *,
     answer: AnswerDep,
-    device_name: str,
+    facility_name: str,
     dataset_service: DatasetServiceDep,
     user: CurrentUserDep,
-    scope: DeviceScope = DeviceScope.ALL,
+    scope: FacilityScope = FacilityScope.ALL,
     offset: Offset = 0,
     limit: Limit = DEFAULT_PAGE_SIZE,
     filters: Annotated[LocalFilters, Query()],
-    span: Annotated[DatasetShotSpanFilters, Query()],
+    span: Annotated[DatasetExperimentSpanFilters, Query()],
     includes: Annotated[DatasetIncludes, Query()],
 ) -> list[DatasetRead] | JSONLDResponse:
     """
-    Retrieve datasets hosted by a device.
+    Retrieve datasets hosted by a facility.
 
-    By default this returns every dataset for the device, device-level and
-    shot-level alike. Narrow it with `scope`: `device` for the datasets
-    attached to no shot (e.g., reference geometry and calibration versions), `shot`
-    for those belonging to the device's shots. Device-level datasets have no
-    shot, so `shot_property` matches nothing under `scope=device`.
+    By default this returns every dataset for the facility, facility-level and
+    experiment-level alike. Narrow it with `scope`: `facility` for the datasets
+    attached to no experiment (e.g., reference geometry and calibration versions), `experiment`
+    for those belonging to the facility's experiments. Facility-level datasets have no
+    experiment, so `experiment_property` matches nothing under `scope=facility`.
 
     With `Accept: application/ld+json` the page is one JSON-LD document whose
     `@graph` holds each dataset's `dcat:Dataset` node, in listing order.
     """
-    datasets = dataset_service.get_datasets_for_device(
-        device_name,
+    datasets = dataset_service.get_datasets_for_facility(
+        facility_name,
         user=user,
         scope=scope,
         offset=offset,

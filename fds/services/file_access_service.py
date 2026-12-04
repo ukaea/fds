@@ -11,7 +11,7 @@ from fds.auth.access_control import (
     issuer_allowed,
 )
 from fds.core.audit import record_data_access
-from fds.core.naming import normalise_device_name
+from fds.core.naming import normalise_facility_name
 from fds.core.storage.providers import get_provider_for_endpoint
 from fds.models.dataset import Dataset
 from fds.models.distribution import Distribution
@@ -168,7 +168,11 @@ class FileAccessService:
         Returns one :class:`ResolvedDistribution` per permitted distribution.
         """
         # Guard: If no filters are provided, return empty list to avoid selecting *all* datasets.
-        if not request.shot_id and not request.device_name and not request.data_urls:
+        if (
+            not request.experiment_id
+            and not request.facility_name
+            and not request.data_urls
+        ):
             return []
 
         # Join Dataset → Distribution to resolve URLs.
@@ -177,12 +181,12 @@ class FileAccessService:
         query = select(Dataset, Distribution).join(Distribution)
 
         # Apply Filters
-        if request.shot_id:
-            query = query.where(Dataset.shot_id == request.shot_id)
+        if request.experiment_id:
+            query = query.where(Dataset.experiment_id == request.experiment_id)
 
-        if request.device_name:
+        if request.facility_name:
             query = query.where(
-                Dataset.device_name == normalise_device_name(request.device_name)
+                Dataset.facility_name == normalise_facility_name(request.facility_name)
             )
 
         if request.data_urls:
@@ -193,8 +197,8 @@ class FileAccessService:
         logger.debug(
             "credentials.candidates_resolved",
             row_count=len(rows),
-            shot_id=request.shot_id,
-            device_name=request.device_name,
+            experiment_id=request.experiment_id,
+            facility_name=request.facility_name,
             data_urls=request.data_urls,
         )
 
@@ -223,7 +227,7 @@ class FileAccessService:
         Unified policy check for data access (credential vending).
 
         Uses the full effective policy resolved from the
-        Dataset → Shot → Device hierarchy (same semantics as metadata reads).
+        Dataset → Experiment → Facility hierarchy (same semantics as metadata reads).
 
         - PUBLIC:  always open (including anonymous).
         - EMBARGOED / RESTRICTED:

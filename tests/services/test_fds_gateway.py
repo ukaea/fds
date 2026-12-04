@@ -24,8 +24,8 @@ ANSWER = {
             "@id": "https://fds.example.org/datasets/7",
             "@type": "dcat:Dataset",
             "name": "Kinetic profiles",
-            "fuel:device": "mast",
-            "fuel:shot": "30421",
+            "fuel:facility": "mast",
+            "fuel:experiment": "30421",
             "https://example.org/ns#colour": "blue",
         },
         {
@@ -36,9 +36,9 @@ ANSWER = {
 }
 
 
-def shot_listing(request: httpx.Request) -> httpx.Response:
+def experiment_listing(request: httpx.Request) -> httpx.Response:
     if (
-        request.url.path == "/v1/devices/mast/shots/30421/datasets"
+        request.url.path == "/v1/facilities/mast/experiments/30421/datasets"
         and request.url.params.get("activity_type") == "simulation"
         and request.headers["accept"] == "application/ld+json"
     ):
@@ -46,19 +46,19 @@ def shot_listing(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
-def filtered_device_listing(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/v1/devices/mast/datasets" and sorted(
+def filtered_facility_listing(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/v1/facilities/mast/datasets" and sorted(
         request.url.params.multi_items()
     ) == [
+        ("experiment_id_prefix", "304"),
+        ("experiment_property", "heating:SS"),
         ("include_replaced", "true"),
         ("limit", "20"),
         ("name", "equilibrium"),
         ("offset", "40"),
         ("property", "confinement_mode:H-mode"),
         ("property", "disruption"),
-        ("scope", "shot"),
-        ("shot_id_prefix", "304"),
-        ("shot_property", "heating:SS"),
+        ("scope", "experiment"),
         ("source", "jintrac"),
     ]:
         return httpx.Response(200, json=ANSWER, headers=LD)
@@ -82,8 +82,8 @@ def test_in_fds_context_writes_each_record_with_fds_terms():
         "@id": "https://fds.example.org/datasets/7",
         "@type": "dcat:Dataset",
         "title": "Kinetic profiles",
-        "fuel:device": "mast",
-        "fuel:shot": "30421",
+        "fuel:facility": "mast",
+        "fuel:experiment": "30421",
         "https://example.org/ns#colour": "blue",
     }
 
@@ -102,11 +102,11 @@ def test_in_fds_context_fetches_no_context(monkeypatch: pytest.MonkeyPatch):
         )
 
 
-def test_search_asks_for_the_shots_datasets_in_jsonld():
-    client = httpx.Client(transport=httpx.MockTransport(shot_listing))
+def test_search_asks_for_the_experiments_datasets_in_jsonld():
+    client = httpx.Client(transport=httpx.MockTransport(experiment_listing))
     query = DatasetQuery(
-        device_name="mast",
-        shot_id="30421",
+        facility_name="mast",
+        experiment_id="30421",
         activity_type=ActivityType.SIMULATION,
         limit=100,
     )
@@ -118,15 +118,15 @@ def test_search_asks_for_the_shots_datasets_in_jsonld():
 
 
 def test_search_passes_on_the_listings_filters_and_paging():
-    client = httpx.Client(transport=httpx.MockTransport(filtered_device_listing))
+    client = httpx.Client(transport=httpx.MockTransport(filtered_facility_listing))
     query = DatasetQuery(
-        device_name="mast",
-        scope="shot",
+        facility_name="mast",
+        scope="experiment",
         name="equilibrium",
         properties=["confinement_mode:H-mode", "disruption"],
-        shot_properties=["heating:SS"],
+        experiment_properties=["heating:SS"],
         source="jintrac",
-        shot_id_prefix="304",
+        experiment_id_prefix="304",
         include_replaced=True,
         offset=40,
         limit=20,
@@ -137,7 +137,7 @@ def test_search_passes_on_the_listings_filters_and_paging():
     assert node["@id"] == "https://fds.example.org/datasets/7"
 
 
-def test_search_without_a_device_asks_for_every_dataset():
+def test_search_without_a_facility_asks_for_every_dataset():
     client = httpx.Client(transport=httpx.MockTransport(every_dataset))
 
     (node,) = search(client, MEMBER, DatasetQuery(limit=100))
@@ -147,7 +147,7 @@ def test_search_without_a_device_asks_for_every_dataset():
 
 def test_search_reports_a_member_that_answers_in_plain_json():
     client = httpx.Client(transport=httpx.MockTransport(plain_json_listing))
-    query = DatasetQuery(device_name="mast", shot_id="30421", limit=100)
+    query = DatasetQuery(facility_name="mast", experiment_id="30421", limit=100)
 
     with pytest.raises(UnreadableAnswer):
         search(client, MEMBER, query)

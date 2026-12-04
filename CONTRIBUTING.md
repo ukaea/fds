@@ -43,7 +43,7 @@ a transaction that is rolled back, and the schema is built once per run by the
 committed migrations.
 
 Give them a database of their own, not the stack's `fds`: the tests create
-records that the example catalogue already holds, such as the device `mast`,
+records that the example catalogue already holds, such as the facility `mast`,
 and many of them fail.
 
 ```bash

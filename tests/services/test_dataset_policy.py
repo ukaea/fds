@@ -14,15 +14,15 @@ from fds.models.dataset import (
     DatasetUpdate,
     GeneratedDatasetCreate,
 )
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.activity_service import ActivityService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import FDSValidationError, ForbiddenError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 pytestmark = pytest.mark.usefixtures("two_idp_config")
 
@@ -33,13 +33,13 @@ def dataset_service(session: Session) -> DatasetService:
 
 
 @pytest.fixture
-def device_service(session: Session) -> DeviceService:
-    return DeviceService(session)
+def facility_service(session: Session) -> FacilityService:
+    return FacilityService(session)
 
 
 @pytest.fixture
-def shot_service(session: Session) -> ShotService:
-    return ShotService(session)
+def experiment_service(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 IDP_A = "https://idp-a.example.com"
@@ -70,34 +70,34 @@ def test_null_allowed_idps_valid():
     validate_allowed_idps(None)
 
 
-def test_public_device_names_issuers_its_restricted_datasets_inherit(
-    session, device_service, dataset_service, admin_user
+def test_public_facility_names_issuers_its_restricted_datasets_inherit(
+    session, facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(
+    facility_service.create(
+        FacilityCreate(
             name="OPEN", access_level=AccessLevel.PUBLIC, allowed_idps=[IDP_A]
         ),
         admin_user,
     )
     dataset = dataset_service.create(
         DatasetCreate(
-            name="d", device_name="OPEN", access_level=AccessLevel.RESTRICTED
+            name="d", facility_name="OPEN", access_level=AccessLevel.RESTRICTED
         ),
         admin_user,
     )
     assert get_effective_policy(dataset, session).allowed_idps == [IDP_A]
 
 
-def test_create_public_with_read_roles_allowed(device_service, admin_user):
+def test_create_public_with_read_roles_allowed(facility_service, admin_user):
     """A public record may name read roles for the restricted records that
     inherit them."""
-    device = device_service.create(
-        DeviceCreate(
+    facility = facility_service.create(
+        FacilityCreate(
             name="OPEN", access_level=AccessLevel.PUBLIC, read_roles=["open-read"]
         ),
         user=admin_user,
     )
-    assert device.read_roles == ["open-read"]
+    assert facility.read_roles == ["open-read"]
 
 
 def test_create_inheriting_level_with_read_roles_allowed(dataset_service, admin_user):
@@ -131,11 +131,11 @@ def test_create_restricted_empty_roles_allowed(dataset_service, admin_user):
     assert ds.read_roles == []
 
 
-def test_effective_policy_inherits_read_roles_from_device(
-    session, device_service, dataset_service, admin_user
+def test_effective_policy_inherits_read_roles_from_facility(
+    session, facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(
+    facility_service.create(
+        FacilityCreate(
             name="LAB-A",
             access_level=AccessLevel.RESTRICTED,
             read_roles=["lab:read"],
@@ -143,7 +143,7 @@ def test_effective_policy_inherits_read_roles_from_device(
         user=admin_user,
     )
     ds = dataset_service.create(
-        DatasetCreate(name="ds", level=1, url="s3://x", device_name="LAB-A"),
+        DatasetCreate(name="ds", level=1, url="s3://x", facility_name="LAB-A"),
         user=admin_user,
     )
     policy = get_effective_policy(ds, session)
@@ -151,11 +151,11 @@ def test_effective_policy_inherits_read_roles_from_device(
     assert policy.access_level == AccessLevel.RESTRICTED
 
 
-def test_effective_policy_dataset_overrides_device_read_roles(
-    session, device_service, dataset_service, admin_user
+def test_effective_policy_dataset_overrides_facility_read_roles(
+    session, facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(
+    facility_service.create(
+        FacilityCreate(
             name="LAB-B",
             access_level=AccessLevel.RESTRICTED,
             read_roles=["lab:read"],
@@ -167,7 +167,7 @@ def test_effective_policy_dataset_overrides_device_read_roles(
             name="ds",
             level=1,
             url="s3://x",
-            device_name="LAB-B",
+            facility_name="LAB-B",
             access_level=AccessLevel.RESTRICTED,
             read_roles=["special:top-secret"],
         ),
@@ -177,14 +177,14 @@ def test_effective_policy_dataset_overrides_device_read_roles(
     assert policy.read_roles == ["special:top-secret"]
 
 
-def test_effective_policy_inherits_allowed_idps_from_shot(
-    session, device_service, shot_service, dataset_service, admin_user
+def test_effective_policy_inherits_allowed_idps_from_experiment(
+    session, facility_service, experiment_service, dataset_service, admin_user
 ):
-    device_service.create(DeviceCreate(name="DEV-C"), user=admin_user)
-    shot_service.create(
-        ShotCreate(
+    facility_service.create(FacilityCreate(name="DEV-C"), user=admin_user)
+    experiment_service.create(
+        ExperimentCreate(
             id="S1",
-            device_name="DEV-C",
+            facility_name="DEV-C",
             access_level=AccessLevel.RESTRICTED,
             allowed_idps=[IDP_A],
         ),
@@ -192,7 +192,7 @@ def test_effective_policy_inherits_allowed_idps_from_shot(
     )
     ds = dataset_service.create(
         DatasetCreate(
-            name="ds", level=1, url="s3://x", device_name="DEV-C", shot_id="S1"
+            name="ds", level=1, url="s3://x", facility_name="DEV-C", experiment_id="S1"
         ),
         user=admin_user,
     )
@@ -201,23 +201,25 @@ def test_effective_policy_inherits_allowed_idps_from_shot(
 
 
 def test_effective_policy_no_idp_restriction_when_unset(
-    session, device_service, dataset_service, admin_user
+    session, facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(name="OPEN-DEV", access_level=AccessLevel.EMBARGOED),
+    facility_service.create(
+        FacilityCreate(name="OPEN-DEV", access_level=AccessLevel.EMBARGOED),
         user=admin_user,
     )
     ds = dataset_service.create(
-        DatasetCreate(name="ds", level=1, url="s3://x", device_name="OPEN-DEV"),
+        DatasetCreate(name="ds", level=1, url="s3://x", facility_name="OPEN-DEV"),
         user=admin_user,
     )
     policy = get_effective_policy(ds, session)
     assert policy.allowed_idps is None
 
 
-def test_read_access_allowed_idp_permitted(dataset_service, device_service, admin_user):
-    device_service.create(
-        DeviceCreate(name="DEV-D", access_level=AccessLevel.RESTRICTED),
+def test_read_access_allowed_idp_permitted(
+    dataset_service, facility_service, admin_user
+):
+    facility_service.create(
+        FacilityCreate(name="DEV-D", access_level=AccessLevel.RESTRICTED),
         user=admin_user,
     )
     ds = dataset_service.create(
@@ -225,7 +227,7 @@ def test_read_access_allowed_idp_permitted(dataset_service, device_service, admi
             name="ds",
             level=1,
             url="s3://x",
-            device_name="DEV-D",
+            facility_name="DEV-D",
             access_level=AccessLevel.RESTRICTED,
             allowed_idps=[IDP_A],
             read_roles=[],  # explicit auth-only gate so we don't fall to capability check
@@ -237,9 +239,9 @@ def test_read_access_allowed_idp_permitted(dataset_service, device_service, admi
     check_read(ds, dataset_service.session, user)
 
 
-def test_read_access_wrong_idp_denied(dataset_service, device_service, admin_user):
-    device_service.create(
-        DeviceCreate(name="DEV-E", access_level=AccessLevel.RESTRICTED),
+def test_read_access_wrong_idp_denied(dataset_service, facility_service, admin_user):
+    facility_service.create(
+        FacilityCreate(name="DEV-E", access_level=AccessLevel.RESTRICTED),
         user=admin_user,
     )
     ds = dataset_service.create(
@@ -247,7 +249,7 @@ def test_read_access_wrong_idp_denied(dataset_service, device_service, admin_use
             name="ds",
             level=1,
             url="s3://x",
-            device_name="DEV-E",
+            facility_name="DEV-E",
             access_level=AccessLevel.RESTRICTED,
             allowed_idps=[IDP_A],
             read_roles=[],
@@ -300,19 +302,19 @@ def test_read_access_restricted_empty_roles_anonymous_denied(
         check_read(ds, dataset_service.session, ANONYMOUS_USER)
 
 
-def test_download_allowed_idp_correct_role(session, device_service, admin_user):
+def test_download_allowed_idp_correct_role(session, facility_service, admin_user):
     from fds.services.file_access_service import FileAccessService
 
     svc = FileAccessService(session)
-    device_service.create(
-        DeviceCreate(name="DEV-F", access_level=AccessLevel.RESTRICTED),
+    facility_service.create(
+        FacilityCreate(name="DEV-F", access_level=AccessLevel.RESTRICTED),
         user=admin_user,
     )
     ds = Dataset(
         name="ds",
         level=1,
         access_level=AccessLevel.RESTRICTED,
-        device_name="DEV-F",
+        facility_name="DEV-F",
         read_roles=["read:data"],
         allowed_idps=[IDP_A],
     )
@@ -366,15 +368,15 @@ WRITER_FROM_B = AuthenticatedUser(id="writer-b", roles=("mast-write",), issuer=I
 
 
 def test_a_writer_from_an_excluded_issuer_cannot_update(
-    device_service, dataset_service, admin_user
+    facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(name="MAST", write_roles=["mast-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MAST", write_roles=["mast-write"]), admin_user
     )
     ds = dataset_service.create(
         DatasetCreate(
             name="d",
-            device_name="MAST",
+            facility_name="MAST",
             access_level=AccessLevel.RESTRICTED,
             allowed_idps=[IDP_A],
         ),
@@ -389,33 +391,33 @@ def test_a_writer_from_an_excluded_issuer_cannot_update(
     dataset_service.update(id=ds.id, obj_in=DatasetUpdate(), user=WRITER_FROM_A)
 
 
-def test_a_writer_from_an_excluded_issuer_cannot_create_under_the_device(
-    device_service, dataset_service, admin_user
+def test_a_writer_from_an_excluded_issuer_cannot_create_under_the_facility(
+    facility_service, dataset_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(name="MAST", write_roles=["mast-write"], allowed_idps=[IDP_A]),
+    facility_service.create(
+        FacilityCreate(name="MAST", write_roles=["mast-write"], allowed_idps=[IDP_A]),
         admin_user,
     )
 
     with pytest.raises(ForbiddenError, match="identity provider"):
         dataset_service.create(
-            DatasetCreate(name="d", device_name="MAST"), WRITER_FROM_B
+            DatasetCreate(name="d", facility_name="MAST"), WRITER_FROM_B
         )
-    dataset_service.create(DatasetCreate(name="d", device_name="MAST"), WRITER_FROM_A)
+    dataset_service.create(DatasetCreate(name="d", facility_name="MAST"), WRITER_FROM_A)
 
 
 def test_a_writer_from_an_excluded_issuer_cannot_write_the_activity(
-    session, device_service, admin_user
+    session, facility_service, admin_user
 ):
-    device_service.create(
-        DeviceCreate(name="MAST", write_roles=["mast-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MAST", write_roles=["mast-write"]), admin_user
     )
     activity = ActivityService(session).create(
         ActivityCreate(
             activity_type=ActivityType.SIMULATION,
             outputs=[
                 GeneratedDatasetCreate(
-                    name="run", device_name="MAST", allowed_idps=[IDP_A]
+                    name="run", facility_name="MAST", allowed_idps=[IDP_A]
                 )
             ],
         ),

@@ -11,10 +11,10 @@ from fds.api.v1 import (
     catalog_router,
     collection_router,
     dataset_router,
-    device_router,
+    experiment_router,
+    facility_router,
     federation_router,
     file_access_router,
-    shot_router,
     source_router,
 )
 from fds.core.config import config
@@ -44,8 +44,8 @@ def health() -> dict[str, str]:
 # The API's version. Every versioned route sits under it; the identifiers and
 # /health carry no version.
 v1 = APIRouter(prefix="/v1")
-v1.include_router(device_router.router, prefix="/devices", tags=["devices"])
-v1.include_router(shot_router.router, tags=["shots"])
+v1.include_router(facility_router.router, prefix="/facilities", tags=["facilities"])
+v1.include_router(experiment_router.router, tags=["experiments"])
 v1.include_router(source_router.router, prefix="/sources", tags=["sources"])
 v1.include_router(activity_router.router, prefix="/activities", tags=["activities"])
 v1.include_router(dataset_router.router, tags=["datasets"])
