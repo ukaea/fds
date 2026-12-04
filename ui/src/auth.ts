@@ -41,8 +41,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token
     },
     async session({ session, token }) {
-      // Transfer the access token, roles and username to the session
-      session.accessToken = token.accessToken as string
+      // The browser is given this session, so it leaves out the access token:
+      // server code reads that from the encrypted session cookie instead
+      // (lib/access-token.ts). The ID token stays, for sign-out to send as
+      // id_token_hint. It is addressed to the UI, so FDS refuses it.
       session.idToken = token.idToken as string
       session.roles = token.roles as string[] | undefined
       session.username = token.username as string | undefined

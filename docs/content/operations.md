@@ -42,6 +42,11 @@ has to resolve to, come from a web front end running alongside FDS. The referenc
 so that a deployment has one without building it first, and so there is a working example to base
 your own on. Only a deployment serving machines alone can do without it.
 
+Set the reference UI's `AUTH_URL` to the address people use, such as `https://fds.example.org`.
+The UI forwards a write to FDS only when it comes from one of its own pages, which it recognises
+by that address; without it, the UI refuses every write. It also keeps each person's access token
+on the server, in the encrypted session cookie, and never hands it to the page.
+
 Each carries four kinds of tag:
 
 | Tag | Moves? | Use it for |
