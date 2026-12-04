@@ -23,9 +23,9 @@ export function useFacilityLabel(facilityName: string | undefined): string {
 }
 
 /**
- * A facility's word for one of its experiments, such as `shot`. Pages showing one
- * facility's experiments use it; pages spanning facilities say `experiment`. Until
- * the facility has loaded, it is `experiment`.
+ * A facility's word for one of its experiments, such as `shot`. The UI uses it
+ * wherever it names one of that facility's experiments, and says `experiment` where
+ * no single facility is meant. Until the facility has loaded, it is `experiment`.
  */
 export function useExperimentLabel(facilityName: string | undefined): string {
   return useFacility(facilityName)?.experiment_label || 'experiment';

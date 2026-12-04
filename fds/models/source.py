@@ -16,7 +16,7 @@ class SourceKind(str, Enum):
 
     A ``Source`` is a registry of producers/tools, not a single PROV class:
     - ``software``: an analysis code, scheduler, or DAQ → ``prov:SoftwareAgent``.
-    - ``instrument``: a diagnostic facility → ``prov:Entity``, entering activities
+    - ``instrument``: a diagnostic device → ``prov:Entity``, entering activities
       via ``prov:used`` with ``prov:hadRole = instrument`` (it has no agency).
     - ``person``: an individual → ``prov:Person``.
     - ``organization``: a group or facility → ``prov:Organization``.

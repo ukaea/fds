@@ -30,7 +30,7 @@ A property can also be a **group** that holds other properties instead of a valu
 ```json
 {"name": "campaign",           "value": "M9",     "kind": "term"}
 {"name": "plasma_current_max", "value": 550630.7, "kind": "quantity", "unit": "A"}
-{"name": "postshot_comment",   "value": "Good experiment, lost vertical control at 0.4 s",
+{"name": "postshot_comment",   "value": "Good shot, lost vertical control at 0.4 s",
  "kind": "text"}
 ```
 

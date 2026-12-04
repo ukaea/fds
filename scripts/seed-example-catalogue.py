@@ -377,7 +377,7 @@ def register_mast_annotations(client: httpx.Client, base_url: str) -> None:
     resolves it. The name matches the experiment's inline ``elm`` annotation, which carries the
     feature's presence and rough window. Idempotent.
 
-    Seeded after the shot-data collections so it is not swept into them:
+    Seeded after the experiment-data collections so it is not swept into them:
     that collection lists the diagnostics acquired during the experiment, and an
     annotation is not one of them.
     """
@@ -417,7 +417,7 @@ def register_experiment_data_collections(
         existing = find(
             client,
             f"{base_url}/facilities/mast/experiments/{experiment_id}/collections",
-            name="shot-data",
+            name="experiment-data",
         )
         if existing:
             result[experiment_id] = existing[0]["id"]
@@ -440,8 +440,8 @@ def register_experiment_data_collections(
         col = client.post(
             f"{base_url}/facilities/mast/experiments/{experiment_id}/collections",
             json={
-                "name": "shot-data",
-                "title": "Shot Data",
+                "name": "experiment-data",
+                "title": "Experiment Data",
                 "description": f"Raw IDS datasets acquired during MAST shot {experiment_id}.",
                 "access_level": "public",
                 "activity_id": act_id,

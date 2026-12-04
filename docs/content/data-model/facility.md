@@ -9,7 +9,7 @@ Whatever holds [Experiments](experiment.md): a tokamak, a test rig, a materials 
 | `description` | string | No | Extended description |
 | `persistent_identifier` | string | No | An instrument identifier (PIDINST) registered for the facility. See [Persistent identifiers](../dcat-jsonld.md#persistent-identifiers) |
 | `type` | string | No | Kind of facility (`tokamak`, `stellarator`, `test rig`, …) |
-| `experiment_label` | string | No | The singular noun this facility's users use for an experiment, in lower case, such as `shot` or `pulse`. Defaults to `experiment`. Pages showing this facility's experiments use it, adding "s" for the plural; pages spanning facilities say "experiment". It changes no path, field or JSON-LD term |
+| `experiment_label` | string | No | The singular noun this facility's users use for an experiment, in lower case, such as `shot` or `pulse`. Defaults to `experiment`. The UI uses it wherever it names one of this facility's experiments, adding "s" for the plural, and says "experiment" where no single facility is meant. It changes no path, field or JSON-LD term |
 | `publisher` | string | No | Institution making the facility catalog available (`dct:publisher`) |
 | `creator` | string | No | Person or team responsible for the facility (`dct:creator`) |
 | `access_level` | enum | No | Default access level inherited by Experiments and Datasets |
