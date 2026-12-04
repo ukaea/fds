@@ -38,6 +38,7 @@ import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx2 as httpx
 import jwt
@@ -113,6 +114,17 @@ def admin_headers(admin_token: str) -> dict[str, str]:
 def http_client() -> Generator[httpx.Client, None, None]:
     with httpx.Client(timeout=30.0) as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def ui_url(http_client: httpx.Client) -> str:
+    """The address the UI serves, which is the one the catalogue is named under."""
+    catalogue = http_client.get(
+        f"{FDS_URL}/catalog", headers={"Accept": "application/ld+json"}
+    )
+    assert catalogue.status_code == 200, catalogue.text
+    parsed = urlsplit(catalogue.json()["@id"])
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 @pytest.fixture

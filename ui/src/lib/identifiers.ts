@@ -1,7 +1,8 @@
+import { isHttp } from '@/lib/links';
 import { Dataset } from '@/lib/types';
 
-// Compact forms with a single canonical resolver, the same allowlist FDS uses
-// in its JSON-LD. Anything else is shown as given rather than as a guessed link.
+// Compact forms with a single canonical resolver, as FDS resolves them in its
+// JSON-LD. Anything else is shown as given rather than as a guessed link.
 const RESOLVERS: [prefix: string, base: string][] = [
   ['doi:', 'https://doi.org/'],
   ['hdl:', 'https://hdl.handle.net/'],
@@ -10,7 +11,7 @@ const RESOLVERS: [prefix: string, base: string][] = [
 
 export function resolveIdentifier(identifier: string): string | null {
   const value = identifier.trim();
-  if (value.includes('://')) return value;
+  if (value.includes('://')) return isHttp(value) ? value : null;
   const lower = value.toLowerCase();
   for (const [prefix, base] of RESOLVERS) {
     if (lower.startsWith(prefix)) {
@@ -18,6 +19,8 @@ export function resolveIdentifier(identifier: string): string | null {
       return base + (prefix === 'swh:' ? value : value.slice(prefix.length));
     }
   }
+  // A bare DOI: the "10." prefix belongs to DOIs alone.
+  if (value.startsWith('10.')) return `https://doi.org/${value}`;
   return null;
 }
 

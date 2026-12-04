@@ -77,7 +77,6 @@ Public reads need no token; creating data or reading restricted data does.
 | Service | URL |
 | --- | --- |
 | FDS API (OpenAPI explorer) | [http://localhost:8000/docs](http://localhost:8000/docs) |
-| FDS API (ReDoc) | [http://localhost:8000/redoc](http://localhost:8000/redoc) |
 | Reference UI | [http://localhost:3000](http://localhost:3000) |
 | Keycloak, with `--profile idp` | [http://localhost:8080](http://localhost:8080), `admin` / `admin` |
 

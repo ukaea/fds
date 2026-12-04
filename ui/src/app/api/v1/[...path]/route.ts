@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { auth } from '@/auth';
+import { accessToken } from '@/lib/access-token';
 import { API_BASE, API_VERSION } from '@/lib/api-version';
 
 // This API route acts as a proxy to the backend FastAPI server
@@ -26,6 +26,21 @@ export async function PATCH(request: NextRequest) {
 }
 
 async function proxyRequest(request: NextRequest) {
+  // The browser sends the session cookie with a request from any page of the
+  // same site, another host's under the same domain included. So a write is
+  // forwarded only when it came from one of this UI's own pages: browsers name
+  // the page's origin in every POST, PUT, PATCH and DELETE, and a page cannot
+  // change it. AUTH_URL is the UI's own address.
+  const writes = ['POST', 'PUT', 'PATCH', 'DELETE'];
+  const ownOrigin = process.env.AUTH_URL ? new URL(process.env.AUTH_URL).origin : null;
+  const origin = request.headers.get('origin');
+  if (writes.includes(request.method) && (origin === null || origin !== ownOrigin)) {
+    return NextResponse.json(
+      { detail: "Writes are accepted only from this site's own pages" },
+      { status: 403 }
+    );
+  }
+
   const backendUrl = process.env.BACKEND_URL || 'http://127.0.0.1:8000';
 
   // This route's own path is under API_BASE; FDS serves the same path under
@@ -38,7 +53,7 @@ async function proxyRequest(request: NextRequest) {
   console.log(`[API Proxy] ${request.method} ${request.nextUrl.pathname} -> ${targetUrl}`);
 
   try {
-    const session = await auth();
+    const token = await accessToken(request.headers);
     // Only forward necessary headers (avoid Next.js internal headers)
     const headers = new Headers();
     const contentType = request.headers.get('content-type');
@@ -53,8 +68,8 @@ async function proxyRequest(request: NextRequest) {
     }
 
     // Inject Authorization header if user is authenticated
-    if (session?.accessToken) {
-      headers.set('Authorization', `Bearer ${session.accessToken}`);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
     }
 
     // Forward the request to the backend
@@ -80,8 +95,13 @@ async function proxyRequest(request: NextRequest) {
 
     // FDS answers some routes in JSON or JSON-LD by the Accept header. Keep the
     // JSON-LD media type it chose, and its Vary, so that a cache keeps the two
-    // answers apart.
+    // answers apart. Keep its Cache-Control too: it marks an answer to a
+    // signed-in request no-store, since that can hold restricted records.
     const answerHeaders = new Headers();
+    const cacheControl = response.headers.get('cache-control');
+    if (cacheControl) {
+      answerHeaders.set('cache-control', cacheControl);
+    }
     const vary = response.headers.get('vary');
     if (vary) {
       answerHeaders.set('vary', vary);

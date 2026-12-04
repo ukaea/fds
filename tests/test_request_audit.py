@@ -75,6 +75,12 @@ class TestRequestLine:
 
         assert audit_lines(log_lines()) == []
 
+    def test_the_explorer_and_its_files_are_not_audited(self, test_client, log_lines):
+        test_client.get("/docs")
+        test_client.get("/docs/assets/swagger-ui-bundle.js")
+
+        assert audit_lines(log_lines()) == []
+
 
 class TestActor:
     def test_authenticated_request_names_the_actor(

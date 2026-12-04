@@ -1,17 +1,18 @@
 import type { Metadata } from 'next';
+import { headers as requestHeaders } from 'next/headers';
 
-import { auth } from '@/auth';
+import { accessToken } from '@/lib/access-token';
 import { API_VERSION } from '@/lib/api-version';
 
 export type JsonLd = Record<string, unknown>;
 
 async function get(path: string, accept: string): Promise<Response | null> {
   const backend = process.env.BACKEND_URL || 'http://127.0.0.1:8000';
-  const session = await auth();
+  const token = await accessToken(await requestHeaders());
 
   const headers: Record<string, string> = { Accept: accept };
-  if (session?.accessToken) {
-    headers.Authorization = `Bearer ${session.accessToken}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   try {

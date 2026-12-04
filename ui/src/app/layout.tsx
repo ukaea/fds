@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import Link from 'next/link';
@@ -16,17 +17,20 @@ export const metadata: Metadata = {
   description: 'Default UI for the Fusion Data Service',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // The page's nonce, from src/proxy.ts. Reading it renders every page per
+  // request, which a nonce needs anyway.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     // The head script sets data-theme before React hydrates, so the server's
     // markup and the client's differ on that one attribute by design.
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className={inter.className}>
         <Providers>

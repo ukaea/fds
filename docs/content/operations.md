@@ -15,7 +15,7 @@ and FDS provides only the first.
 | PostgreSQL | you | The only supported database. FDS applies its migrations on start. |
 | An identity provider | you | FDS verifies tokens from the issuers listed in `FDS_TRUSTED_IDPS`. It never issues tokens and holds no client secret. |
 
-FDS speaks plain HTTP and does not terminate TLS; how requests reach it is your decision. Two
+FDS speaks plain HTTP and does not terminate TLS; how requests reach it is your decision. Three
 things about its behaviour bear on that:
 
 - The identifiers in its JSON-LD output are built from the host the request arrived with, so the
@@ -24,6 +24,8 @@ things about its behaviour bear on that:
 - When something in front of FDS rewrites requests, it believes `X-Forwarded-*` headers only from
   senders listed in `FORWARDED_ALLOW_IPS`. Setting `FDS_BASE_URL` is the more robust
   answer, because it stops FDS deriving its own address from requests at all.
+- Every answer to a request that carries a token is marked `Cache-Control: no-store`, since it can
+  hold restricted records. Pass the header on unchanged.
 
 Any web front end is a separate deployable that calls the API.
 
@@ -41,6 +43,21 @@ FDS serves JSON, never HTML. A catalogue people can browse, and the readable lan
 has to resolve to, come from a web front end running alongside FDS. The reference UI is published
 so that a deployment has one without building it first, and so there is a working example to base
 your own on. Only a deployment serving machines alone can do without it.
+
+Set the reference UI's `AUTH_URL` to the address people use, such as `https://fds.example.org`.
+The UI forwards a write to FDS only when it comes from one of its own pages, which it recognises
+by that address; without it, the UI refuses every write. It also keeps each person's access token
+on the server, in the encrypted session cookie, and never hands it to the page.
+
+A dataset's page in the reference UI plots its data, which the browser reads straight from the
+object store. List in the UI's `STORAGE_ORIGINS` the address of every object store holding data
+people should be able to plot, separated by spaces, such as `https://s3.echo.stfc.ac.uk`. The UI's
+Content-Security-Policy lets a dataset's page connect to those stores and to no other site. A
+dataset in a store left out still offers its download and the code to open it, but is not plotted.
+
+The policy is sent report-only for now, so a store left out is reported rather than refused.
+Browsers send their reports to the UI at `/api/csp-report`, which logs each as one line beginning
+`[CSP]`. A report naming a store means it is missing from `STORAGE_ORIGINS`.
 
 Each carries four kinds of tag:
 

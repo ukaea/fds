@@ -12,6 +12,7 @@ import { ScientificMetadata } from '@/components/properties';
 import { RelatedGroup } from '@/components/related-data';
 import { useDeviceLabel } from '@/lib/use-device-label';
 import { citation, resolveIdentifier } from '@/lib/identifiers';
+import { isHttp } from '@/lib/links';
 import type { JsonLd } from '@/lib/identifier-page';
 import { JsonLdPanel } from '@/components/jsonld-panel';
 import { HeatmapCanvas } from '@/components/heatmap';
@@ -290,10 +291,6 @@ function makeZarrStore(opts: {
       return bytes;
     },
   };
-}
-
-function isHttp(url: string): boolean {
-  return /^https?:\/\//.test(url);
 }
 
 function isIcechunk(d: Distribution): boolean {
@@ -956,7 +953,7 @@ export default function DatasetDetail({ id, jsonLd }: { id: string; jsonLd?: Jso
                     )}
                     {datasetData?.license && (
                         <Property label="Licence">
-                            {/^https?:\/\//.test(datasetData.license)
+                            {isHttp(datasetData.license)
                                 ? <a href={datasetData.license} className="text-primary hover:text-foreground break-all">{datasetData.license}</a>
                                 : <span className="text-foreground">{datasetData.license}</span>}
                         </Property>

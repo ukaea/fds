@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { auth } from '@/auth';
+import { accessToken } from '@/lib/access-token';
 
 const LD_JSON = 'application/ld+json';
 
@@ -18,8 +18,8 @@ export async function GET(
   if (offered) {
     headers.set('Authorization', offered);
   } else {
-    const session = await auth();
-    if (session?.accessToken) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    const token = await accessToken(request.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
   }
 
   try {
