@@ -4,10 +4,11 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { Cpu, Database, Globe, Layers } from 'lucide-react';
 import { fetcher, API_BASE } from '@/lib/api';
-import { AvailableProperties, Collection, Dataset, Device, Source } from '@/lib/types';
+import { AvailableProperties, Collection, Dataset, Facility, Source } from '@/lib/types';
 import { propertyQuery, withQuery } from '@/lib/properties';
 import { usePossible } from '@/lib/use-possible';
 import { usePagedList } from '@/lib/use-paged-list';
+import { capitalise, plural, useExperimentLabel } from '@/lib/use-facility-label';
 import { PropertyFilter } from '@/components/property-filter';
 import { SidePanelLayout } from '@/components/side-panel-layout';
 import { LoadMore } from '@/components/load-more';
@@ -45,7 +46,7 @@ function Pill({
   );
 }
 
-/** One of a few named options, or none of them: "any device". */
+/** One of a few named options, or none of them: "any facility". */
 function Choice({
   title,
   anyLabel,
@@ -143,7 +144,7 @@ function shown(items: unknown[] | undefined, done: boolean): string | undefined 
 }
 
 /**
- * Simulations and the data they produced, across devices and shots.
+ * Simulations and the data they produced, across facilities and experiments.
  *
  * Simulations are listed through their bundles: collections whose activity_id
  * names a simulation Activity, carrying what it says it simulated. The property
@@ -151,37 +152,38 @@ function shown(items: unknown[] | undefined, done: boolean): string | undefined 
  * bundled or not, so a simulation without a bundle can still be found through
  * its outputs.
  *
- * The shot box narrows both lists, as you type, to the simulations on shots
- * whose ID starts with what is typed, on the chosen device or on any device.
+ * The experiment box narrows both lists, as you type, to the simulations on experiments
+ * whose ID starts with what is typed, on the chosen facility or on any facility.
  *
- * With `deviceName`, only that device's simulations are listed and the device
- * filter is hidden. Both lists then include simulations that modelled no shot,
+ * With `facilityName`, only that facility's simulations are listed and the facility
+ * filter is hidden. Both lists then include simulations that modelled no experiment,
  * such as predictive scenarios.
  *
  * Where FDS is configured to search other catalogues, their simulated datasets
  * are listed last, member by member, asked with the same filters.
  */
-export function SimulationBrowser({ deviceName }: { deviceName?: string }) {
+export function SimulationBrowser({ facilityName }: { facilityName?: string }) {
   const [source, setSource] = useState<string | null>(null);
-  const [device, setDevice] = useState<string | null>(null);
+  const [facility, setFacility] = useState<string | null>(null);
   const [propertyTokens, setPropertyTokens] = useState<string[]>([]);
-  const [shotInput, setShotInput] = useState('');
-  const shotPrefix = shotInput.trim();
+  const [experimentInput, setExperimentInput] = useState('');
+  const experimentPrefix = experimentInput.trim();
 
   const { data: sources } = useSWR<Source[]>(`${API_BASE}/sources/`, fetcher);
-  const { data: devices } = useSWR<Device[]>(deviceName ? null : `${API_BASE}/devices/`, fetcher);
+  const { data: facilities } = useSWR<Facility[]>(facilityName ? null : `${API_BASE}/facilities/`, fetcher);
   const members = useFederationMembers();
 
-  const scope = deviceName ?? device;
-  const base = scope ? `${API_BASE}/devices/${scope}` : API_BASE;
+  const scope = facilityName ?? facility;
+  const experimentLabel = useExperimentLabel(scope ?? undefined);
+  const base = scope ? `${API_BASE}/facilities/${scope}` : API_BASE;
   const simulationFilters = [
     'activity_type=simulation',
     source ? `source=${encodeURIComponent(source)}` : '',
-    shotPrefix ? `shot_id_prefix=${encodeURIComponent(shotPrefix)}` : '',
+    experimentPrefix ? `experiment_id_prefix=${encodeURIComponent(experimentPrefix)}` : '',
   ];
 
   // The property chips come from a summary of every simulation the code and
-  // device filters leave, not from the simulations loaded so far. The summary leaves out the
+  // facility filters leave, not from the simulations loaded so far. The summary leaves out the
   // property filter itself, so picking one chip does not hide the others.
   const { data: simulationProperties } = useSWR<AvailableProperties>(
     withQuery(`${base}/collections/properties`, ...simulationFilters),
@@ -205,14 +207,14 @@ export function SimulationBrowser({ deviceName }: { deviceName?: string }) {
     PAGE_SIZE
   );
   const memberDatasetsUrl = withQuery(
-    `${API_BASE}/federation${scope ? `/devices/${scope}` : ''}/datasets`,
+    `${API_BASE}/federation${scope ? `/facilities/${scope}` : ''}/datasets`,
     ...simulationFilters,
     `limit=${PAGE_SIZE}`
   );
 
   const codes = (sources ?? []).filter((s) => s.kind === 'software').map((s) => s.name);
-  const deviceOptions = (devices ?? []).map((d) => ({ value: d.name, label: d.title || d.name }));
-  const filtered = source !== null || device !== null || propertyTokens.length > 0 || shotPrefix !== '';
+  const facilityOptions = (facilities ?? []).map((d) => ({ value: d.name, label: d.title || d.name }));
+  const filtered = source !== null || facility !== null || propertyTokens.length > 0 || experimentPrefix !== '';
 
   const side = (
     <>
@@ -236,24 +238,24 @@ export function SimulationBrowser({ deviceName }: { deviceName?: string }) {
             </div>
           </div>
         )}
-        {!deviceName && (
+        {!facilityName && (
           <Choice
-            title="Device"
-            anyLabel="Any device"
-            options={deviceOptions}
-            selected={device}
-            onChange={setDevice}
+            title="Facility"
+            anyLabel="Any facility"
+            options={facilityOptions}
+            selected={facility}
+            onChange={setFacility}
           />
         )}
         <div>
-          <p className={HEADING}>Shot</p>
+          <p className={HEADING}>{capitalise(experimentLabel)}</p>
           <div className="mt-3">
-            <SearchBox value={shotInput} onChange={setShotInput} label="Shot ID" inputMode="numeric" />
+            <SearchBox value={experimentInput} onChange={setExperimentInput} label={`${capitalise(experimentLabel)} ID`} inputMode="numeric" />
           </div>
-          {shotPrefix && (
+          {experimentPrefix && (
             <p className="text-xs text-muted-foreground mt-2">
-              Simulations on shots whose ID starts with {shotPrefix}
-              {scope ? '' : ', on any device'}.
+              Simulations on {plural(experimentLabel)} whose ID starts with {experimentPrefix}
+              {scope ? '' : ', on any facility'}.
             </p>
           )}
         </div>

@@ -1,6 +1,6 @@
 # Scientific Metadata
 
-Shots, Datasets and Collections all carry `scientific_metadata`: a list of claims about what the record is or contains. The vocabulary is open, so you choose the names and values, and FDS records what you assert without inferring anything you did not.
+Experiments, Datasets and Collections all carry `scientific_metadata`: a list of claims about what the record is or contains. The vocabulary is open, so you choose the names and values, and FDS records what you assert without inferring anything you did not.
 
 ```json
 {

@@ -21,7 +21,7 @@ def test_health_is_served(http_client: httpx.Client):
 def test_openapi_describes_the_api(http_client: httpx.Client):
     response = http_client.get(f"{ROOT}/openapi.json")
     assert response.status_code == 200
-    assert "/v1/devices/" in response.json()["paths"]
+    assert "/v1/facilities/" in response.json()["paths"]
 
 
 def test_the_explorer_serves_its_own_files(http_client: httpx.Client):
@@ -36,37 +36,39 @@ def test_the_explorer_serves_its_own_files(http_client: httpx.Client):
     ]
 
 
-def test_public_metadata_is_readable_without_a_token(http_client: httpx.Client, device):
-    created = device(access_level="public")
+def test_public_metadata_is_readable_without_a_token(
+    http_client: httpx.Client, facility
+):
+    created = facility(access_level="public")
 
-    response = http_client.get(f"{FDS_URL}/devices/{created['name']}")
+    response = http_client.get(f"{FDS_URL}/facilities/{created['name']}")
     assert response.status_code == 200
     assert response.json()["name"] == created["name"]
 
 
 def test_create_read_delete_round_trip(
-    http_client: httpx.Client, admin_headers: dict[str, str], device
+    http_client: httpx.Client, admin_headers: dict[str, str], facility
 ):
     """Writes reach the database and are visible on a later request."""
-    created = device()
+    created = facility()
     name = created["name"]
 
-    listed = http_client.get(f"{FDS_URL}/devices/", headers=admin_headers)
+    listed = http_client.get(f"{FDS_URL}/facilities/", headers=admin_headers)
     assert listed.status_code == 200
     assert name in {d["name"] for d in listed.json()}
 
-    removed = http_client.delete(f"{FDS_URL}/devices/{name}", headers=admin_headers)
+    removed = http_client.delete(f"{FDS_URL}/facilities/{name}", headers=admin_headers)
     assert removed.status_code == 204
-    assert http_client.get(f"{FDS_URL}/devices/{name}").status_code == 404
+    assert http_client.get(f"{FDS_URL}/facilities/{name}").status_code == 404
 
 
 def test_json_ld_is_served_when_negotiated(
-    http_client: httpx.Client, admin_headers: dict[str, str], device
+    http_client: httpx.Client, admin_headers: dict[str, str], facility
 ):
-    created = device(access_level="public")
+    created = facility(access_level="public")
 
     response = http_client.get(
-        f"{FDS_URL}/devices/{created['name']}",
+        f"{FDS_URL}/facilities/{created['name']}",
         headers={"Accept": "application/ld+json"},
     )
     assert response.status_code == 200
@@ -76,5 +78,5 @@ def test_json_ld_is_served_when_negotiated(
     assert "@context" in body
     # Identifiers are built from the host the request arrived on, so they name
     # whatever address this deployment is reached at.
-    device = next(n for n in body["@graph"] if n["@type"] == "dcat:Catalog")
-    assert device["@id"].endswith(f"/devices/{created['name']}")
+    facility = next(n for n in body["@graph"] if n["@type"] == "dcat:Catalog")
+    assert facility["@id"].endswith(f"/facilities/{created['name']}")

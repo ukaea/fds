@@ -78,8 +78,8 @@ export function MemberDatasetCard({
   member: FederationMember;
   showContext?: boolean;
 }) {
-  const device = text(dataset['fuel:device']);
-  const shot = text(dataset['fuel:shot']);
+  const facility = text(dataset['fuel:facility']);
+  const experiment = text(dataset['fuel:experiment']);
   const [distribution] = nodes(dataset['dcat:distribution']);
 
   return (
@@ -107,8 +107,8 @@ export function MemberDatasetCard({
           {formatMediaType(text(distribution?.mediaType))}
         </div>
         <ActivityBadge activity={activitySummary(dataset)} />
-        {showContext && device && <span className={BADGE}>{device}</span>}
-        {showContext && <span className={BADGE}>{shot ? `shot ${shot}` : 'device level'}</span>}
+        {showContext && facility && <span className={BADGE}>{facility}</span>}
+        {showContext && <span className={BADGE}>{experiment ? `experiment ${experiment}` : 'facility level'}</span>}
         <span className={BADGE}>from {member.title}</span>
       </div>
     </a>

@@ -5,8 +5,8 @@ from sqlmodel import Session, SQLModel, col, select
 
 import fds.models  # noqa: F401  (registers every table)
 from fds.auth.security import AuthenticatedUser
-from fds.models.device import Device, DeviceCreate
-from fds.services.device_service import DeviceService
+from fds.models.facility import Facility, FacilityCreate
+from fds.services.facility_service import FacilityService
 
 JSON_COLUMNS = [
     column
@@ -25,12 +25,12 @@ def test_every_json_column_is_jsonb_storing_none_as_sql_null(column: Column):
 def test_an_unset_value_is_stored_as_sql_null(
     session: Session, admin_user: AuthenticatedUser
 ):
-    device = DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak"), admin_user
+    facility = FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), admin_user
     )
 
     unset = session.exec(
-        select(col(Device.read_roles).is_(None)).where(Device.name == device.name)
+        select(col(Facility.read_roles).is_(None)).where(Facility.name == facility.name)
     ).one()
 
     assert unset

@@ -39,13 +39,13 @@ def check_replaces(
     link: Link,
     replaces: Iterable[int],
     *,
-    device_name: str | None,
-    shot_id: str | None,
+    facility_name: str | None,
+    experiment_id: str | None,
     record_id: int | None = None,
 ) -> None:
     """Check that a record may replace each record in ``replaces``.
 
-    Each must exist and be filed in the same device and shot. A record cannot
+    Each must exist and be filed in the same facility and experiment. A record cannot
     replace itself, or a record that already replaces it, directly or through
     others. ``record_id`` is the replacing record's own id, None while it is
     being registered, when nothing can replace it yet.
@@ -58,9 +58,12 @@ def check_replaces(
         replaced = session.get(record, replaced_id)
         if replaced is None:
             raise ResourceNotFoundError(f"{kind} {replaced_id} not found")
-        if (replaced.device_name, replaced.shot_id) != (device_name, shot_id):
+        if (replaced.facility_name, replaced.experiment_id) != (
+            facility_name,
+            experiment_id,
+        ):
             raise FDSValidationError(
-                f"{kind} {replaced_id} is filed under a different device or shot. "
+                f"{kind} {replaced_id} is filed under a different facility or experiment. "
                 f"A {kind.lower()} can only replace one filed in the same place."
             )
     if record_id is None:

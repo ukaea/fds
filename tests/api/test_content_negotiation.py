@@ -8,34 +8,34 @@ from fds.api.negotiation import Answer
 from fds.main import app
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate
-from fds.models.device import Device, DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import Facility, FacilityCreate
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from tests.conftest import resource
 
 
-def test_content_negotiation_device(test_client: TestClient, session: Session):
+def test_content_negotiation_facility(test_client: TestClient, session: Session):
     """
-    Test that the device endpoint respects the Accept header.
+    Test that the facility endpoint respects the Accept header.
     """
     # Setup
-    device = Device(
-        name="test-device-negotiation",
-        title="Negotiation Test Device",
-        description="A device for testing content negotiation",
+    facility = Facility(
+        name="test-facility-negotiation",
+        title="Negotiation Test Facility",
+        description="A facility for testing content negotiation",
         publisher="Test Publisher",
         access_level=AccessLevel.PUBLIC,
     )
-    session.add(device)
+    session.add(facility)
     session.commit()
 
     # 1. Default (JSON)
-    response = test_client.get(f"/v1/devices/{device.name}")
+    response = test_client.get(f"/v1/facilities/{facility.name}")
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/json"
     data = response.json()
@@ -44,29 +44,29 @@ def test_content_negotiation_device(test_client: TestClient, session: Session):
 
     # 2. JSON-LD
     response = test_client.get(
-        f"/v1/devices/{device.name}", headers={"Accept": "application/ld+json"}
+        f"/v1/facilities/{facility.name}", headers={"Accept": "application/ld+json"}
     )
     assert response.status_code == 200
     assert "application/ld+json" in response.headers["content-type"]
     data = resource(response.json())
     assert "@type" in data
     assert data["@type"] == "dcat:Catalog"
-    assert data["title"] == "Negotiation Test Device"
+    assert data["title"] == "Negotiation Test Facility"
 
 
-def test_creator_in_device_jsonld(test_client: TestClient, session: Session):
-    device = Device(
-        name="test-device-creator",
-        title="Creator Test Device",
+def test_creator_in_facility_jsonld(test_client: TestClient, session: Session):
+    facility = Facility(
+        name="test-facility-creator",
+        title="Creator Test Facility",
         publisher="UKAEA",
         creator="Dr. A. Example",
         access_level=AccessLevel.PUBLIC,
     )
-    session.add(device)
+    session.add(facility)
     session.commit()
 
     response = test_client.get(
-        f"/v1/devices/{device.name}", headers={"Accept": "application/ld+json"}
+        f"/v1/facilities/{facility.name}", headers={"Accept": "application/ld+json"}
     )
     assert response.status_code == 200
     document = response.json()
@@ -75,15 +75,17 @@ def test_creator_in_device_jsonld(test_client: TestClient, session: Session):
     assert document["@context"]["creator"] == "dct:creator"
 
 
-def test_content_negotiation_shot(test_client: TestClient, session: Session):
+def test_content_negotiation_experiment(test_client: TestClient, session: Session):
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
-    DeviceService(session).create(DeviceCreate(name="MAST", type="Tokamak"), user=admin)
-    shot = ShotService(session).create(
-        ShotCreate(
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), user=admin
+    )
+    experiment = ExperimentService(session).create(
+        ExperimentCreate(
             id="30420",
-            device_name="MAST",
-            shot_at=datetime(2024, 3, 15, 14, 32, tzinfo=UTC),
-            shot_end=datetime(2024, 3, 15, 14, 37, tzinfo=UTC),
+            facility_name="MAST",
+            started_at=datetime(2024, 3, 15, 14, 32, tzinfo=UTC),
+            ended_at=datetime(2024, 3, 15, 14, 37, tzinfo=UTC),
             creator="J. Smith",
             publisher="UKAEA",
             access_level=AccessLevel.PUBLIC,
@@ -93,13 +95,13 @@ def test_content_negotiation_shot(test_client: TestClient, session: Session):
     session.commit()
 
     response = test_client.get(
-        f"/v1/devices/MAST/shots/{shot.id}",
+        f"/v1/facilities/MAST/experiments/{experiment.id}",
         headers={"Accept": "application/ld+json"},
     )
     assert response.status_code == 200
     assert "application/ld+json" in response.headers["content-type"]
     data = resource(response.json())
-    # A Shot is a grouping with no store of its own, so it is a catalog.
+    # An Experiment is a grouping with no store of its own, so it is a catalog.
     assert data["@type"] == "dcat:Catalog"
     assert data["identifier"] == "30420"
     assert data["creator"] == "J. Smith"
@@ -111,17 +113,19 @@ def test_content_negotiation_shot(test_client: TestClient, session: Session):
     assert cov["endDate"].startswith("2024-03-15T14:37:00")
 
 
-def test_content_negotiation_shot_open_period(
+def test_content_negotiation_experiment_open_period(
     test_client: TestClient, session: Session
 ):
-    """A shot with only a start time maps to an open PeriodOfTime (no endDate)."""
+    """An experiment with only a start time maps to an open PeriodOfTime (no endDate)."""
     admin = AuthenticatedUser(id="admin", roles=("fds-admin",))
-    DeviceService(session).create(DeviceCreate(name="MAST", type="Tokamak"), user=admin)
-    ShotService(session).create(
-        ShotCreate(
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak"), user=admin
+    )
+    ExperimentService(session).create(
+        ExperimentCreate(
             id="30421",
-            device_name="MAST",
-            shot_at=datetime(2024, 3, 15, 14, 32, tzinfo=UTC),
+            facility_name="MAST",
+            started_at=datetime(2024, 3, 15, 14, 32, tzinfo=UTC),
             access_level=AccessLevel.PUBLIC,
         ),
         user=admin,
@@ -129,7 +133,7 @@ def test_content_negotiation_shot_open_period(
     session.commit()
 
     response = test_client.get(
-        "/v1/devices/MAST/shots/30421",
+        "/v1/facilities/MAST/experiments/30421",
         headers={"Accept": "application/ld+json"},
     )
     assert response.status_code == 200
@@ -203,19 +207,21 @@ def test_prefers_jsonld(accept: str | None, jsonld: bool):
 
 @pytest.fixture
 def negotiated(session: Session, admin_user: AuthenticatedUser) -> dict[str, int]:
-    """A public device and shot, a dataset on the shot, and a collection at each
+    """A public facility and experiment, a dataset on the experiment, and a collection at each
     level, for the routes that answer in JSON or JSON-LD. Returns the dataset's
     and the global collection's ids."""
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
         admin_user,
     )
-    ShotService(session).create(ShotCreate(id="30421", device_name="MAST"), admin_user)
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), admin_user
+    )
     dataset = DatasetService(session).create(
         DatasetCreate(
             name="efit",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             url="s3://mast/30421/efit",
             access_level=AccessLevel.PUBLIC,
         ),
@@ -225,9 +231,9 @@ def negotiated(session: Session, admin_user: AuthenticatedUser) -> dict[str, int
     campaign = collections.create(
         CollectionCreate(name="campaign", access_level=AccessLevel.PUBLIC), admin_user
     )
-    collections.create(CollectionCreate(name="coils", device_name="MAST"), admin_user)
+    collections.create(CollectionCreate(name="coils", facility_name="MAST"), admin_user)
     collections.create(
-        CollectionCreate(name="jintrac", device_name="MAST", shot_id="30421"),
+        CollectionCreate(name="jintrac", facility_name="MAST", experiment_id="30421"),
         admin_user,
     )
     session.commit()
@@ -239,16 +245,16 @@ def negotiated(session: Session, admin_user: AuthenticatedUser) -> dict[str, int
 @pytest.mark.parametrize(
     "path",
     [
-        "/v1/devices/MAST",
-        "/v1/devices/MAST/shots/30421",
+        "/v1/facilities/MAST",
+        "/v1/facilities/MAST/experiments/30421",
         "/v1/datasets/{dataset}",
         "/v1/collections/{collection}",
         "/v1/collections",
-        "/v1/devices/MAST/collections",
-        "/v1/devices/MAST/shots/30421/collections",
+        "/v1/facilities/MAST/collections",
+        "/v1/facilities/MAST/experiments/30421/collections",
         "/v1/datasets",
-        "/v1/devices/MAST/datasets",
-        "/v1/devices/MAST/shots/30421/datasets",
+        "/v1/facilities/MAST/datasets",
+        "/v1/facilities/MAST/experiments/30421/datasets",
     ],
 )
 def test_negotiated_routes_answer_as_the_caller_prefers(
@@ -272,16 +278,16 @@ def test_negotiated_routes_answer_as_the_caller_prefers(
 @pytest.mark.parametrize(
     "path",
     [
-        "/v1/devices/{device_name}",
-        "/v1/devices/{device_name}/shots/{shot_id}",
+        "/v1/facilities/{facility_name}",
+        "/v1/facilities/{facility_name}/experiments/{experiment_id}",
         "/v1/datasets/{id}",
         "/v1/collections/{id}",
         "/v1/collections",
-        "/v1/devices/{device_name}/collections",
-        "/v1/devices/{device_name}/shots/{shot_id}/collections",
+        "/v1/facilities/{facility_name}/collections",
+        "/v1/facilities/{facility_name}/experiments/{experiment_id}/collections",
         "/v1/datasets",
-        "/v1/devices/{device_name}/datasets",
-        "/v1/devices/{device_name}/shots/{shot_id}/datasets",
+        "/v1/facilities/{facility_name}/datasets",
+        "/v1/facilities/{facility_name}/experiments/{experiment_id}/datasets",
     ],
 )
 def test_openapi_offers_json_ld_on_negotiated_routes(path: str):

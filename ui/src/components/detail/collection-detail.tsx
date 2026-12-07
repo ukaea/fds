@@ -9,7 +9,7 @@ import { usePagedList } from '@/lib/use-paged-list';
 import { LoadMore } from '@/components/load-more';
 import ProvenanceGraph from '@/components/ProvenanceGraph';
 import { ScientificMetadata } from '@/components/properties';
-import { useDeviceLabel } from '@/lib/use-device-label';
+import { capitalise, useExperimentLabel, useFacilityLabel } from '@/lib/use-facility-label';
 import { Layers, Database, FileCode, ChevronRight, Activity as ActivityIcon } from 'lucide-react';
 import { JsonLdPanel } from '@/components/jsonld-panel';
 import { CollapsibleSection } from '@/components/collapsible-section';
@@ -49,9 +49,10 @@ export default function CollectionDetail({ id }: { id: string }) {
     fetcher
   );
 
-  const deviceName = collection?.device_name ?? undefined;
-  const deviceLabel = useDeviceLabel(deviceName);
-  const shotId = collection?.shot_id ?? undefined;
+  const facilityName = collection?.facility_name ?? undefined;
+  const facilityLabel = useFacilityLabel(facilityName);
+  const experimentLabel = useExperimentLabel(facilityName);
+  const experimentId = collection?.experiment_id ?? undefined;
   const collectionName = collection?.name;
 
   const children = usePagedList<Collection>(
@@ -90,15 +91,15 @@ export default function CollectionDetail({ id }: { id: string }) {
       <div className="flex items-center text-sm text-muted-foreground mb-6 flex-wrap gap-1">
         <Link href="/collections" className="hover:text-primary transition-colors">Collections</Link>
         <ChevronRight className="w-4 h-4" />
-        {deviceName && (
+        {facilityName && (
           <>
-            <Link href={`/devices/${deviceName}`} className="hover:text-primary transition-colors">{deviceLabel}</Link>
+            <Link href={`/facilities/${facilityName}`} className="hover:text-primary transition-colors">{facilityLabel}</Link>
             <ChevronRight className="w-4 h-4" />
           </>
         )}
-        {deviceName && shotId && (
+        {facilityName && experimentId && (
           <>
-            <Link href={`/devices/${deviceName}/shots/${shotId}`} className="hover:text-primary transition-colors">Shot #{shotId}</Link>
+            <Link href={`/facilities/${facilityName}/experiments/${experimentId}`} className="hover:text-primary transition-colors">{capitalise(experimentLabel)} #{experimentId}</Link>
             <ChevronRight className="w-4 h-4" />
           </>
         )}
@@ -163,10 +164,10 @@ export default function CollectionDetail({ id }: { id: string }) {
                         {child.title && (
                           <p className="text-xs text-muted-foreground font-mono mt-0.5">{child.name}</p>
                         )}
-                        {(child.shot_id || !!child.replaced_by?.length) && (
+                        {(child.experiment_id || !!child.replaced_by?.length) && (
                           <div className="mt-1 flex flex-wrap gap-1.5">
-                            {child.shot_id && (
-                              <span className="text-xs px-2 py-0.5 bg-muted text-foreground rounded-full border border-border">shot {child.shot_id}</span>
+                            {child.experiment_id && (
+                              <span className="text-xs px-2 py-0.5 bg-muted text-foreground rounded-full border border-border">experiment {child.experiment_id}</span>
                             )}
                             {!!child.replaced_by?.length && (
                               <span className="text-xs px-2 py-0.5 bg-muted text-foreground rounded-full border border-border">replaced</span>
@@ -213,8 +214,8 @@ export default function CollectionDetail({ id }: { id: string }) {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0 ml-4">
-                        {ds.shot_id && (
-                          <span className="text-xs px-2 py-0.5 bg-muted rounded-sm text-foreground">shot {ds.shot_id}</span>
+                        {ds.experiment_id && (
+                          <span className="text-xs px-2 py-0.5 bg-muted rounded-sm text-foreground">experiment {ds.experiment_id}</span>
                         )}
                         {ds.version && (
                           <span className="text-xs px-2 py-0.5 bg-muted rounded-sm text-foreground">version {ds.version}</span>
@@ -251,7 +252,7 @@ export default function CollectionDetail({ id }: { id: string }) {
                   : 'Unknown'}
               </Property>
               <Property label="Scope">
-                {shotId ? `${deviceLabel} / Shot ${shotId}` : deviceName ? deviceLabel : 'Global'}
+                {experimentId ? `${facilityLabel} / ${capitalise(experimentLabel)} ${experimentId}` : facilityName ? facilityLabel : 'Global'}
               </Property>
               {collection.root_url && (
                 <Property label="Root URL">

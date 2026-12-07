@@ -25,7 +25,7 @@ from fds.auth.permissions import check_sets_write_roles
 from fds.core.audit import record_restricted_read
 from fds.core.config import AzureStorageProvider, S3StorageProvider, config
 from fds.core.context import ReadTier
-from fds.core.naming import normalise_device_name
+from fds.core.naming import normalise_facility_name
 from fds.models.activity import (
     Activity,
     ActivityAgent,
@@ -43,13 +43,13 @@ from fds.models.dataset import (
     DatasetReplacement,
     DatasetUpdate,
 )
-from fds.models.device import Device
 from fds.models.distribution import Distribution, DistributionRead
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.file_access import CredentialRequest, anonymous_storage_options
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.scope import CatalogueScope, DeviceScope
-from fds.models.shot import Shot
+from fds.models.scope import CatalogueScope, FacilityScope
 from fds.models.storage_options import derive_storage_options_type
 from fds.services import replacements
 from fds.services.activity_summaries import activity_summaries
@@ -57,7 +57,7 @@ from fds.services.annotation_service import AnnotationService
 from fds.services.base_service import BaseService
 from fds.services.exceptions import (
     ConflictError,
-    DeviceNotFoundError,
+    FacilityNotFoundError,
     FDSValidationError,
     ForbiddenError,
     ResourceNotFoundError,
@@ -65,9 +65,9 @@ from fds.services.exceptions import (
 from fds.services.file_access_service import FileAccessService
 from fds.services.filters import (
     activity_clauses,
+    experiment_id_prefix_clauses,
     property_clauses,
     scope_clauses,
-    shot_id_prefix_clauses,
 )
 from fds.services.jsonld import dataset_node, generate_context, map_dataset_to_dcat
 from fds.services.reference_service import (
@@ -164,14 +164,14 @@ class _Reference:
 
 @dataclass
 class _Pending:
-    """Versions that references of a kind resolve to at ``shot``, awaiting an
+    """Versions that references of a kind resolve to at ``experiment``, awaiting an
     access check before joining ``into``. ``ancestors`` are the versions above
     them, whose references are not followed again."""
 
     into: dict[str, list[_Reference]]
     kind_name: str
     versions: list[Dataset]
-    shot: Shot
+    experiment: Experiment
     ancestors: frozenset[int | None]
 
 
@@ -202,24 +202,24 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         limit: int = 100,
         name: str | None = None,
         properties: list[str] | None = None,
-        shot_properties: list[str] | None = None,
+        experiment_properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
         activity_id: int | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Dataset]:
         """
         Every dataset, whatever its scope. Filters by access level.
 
-        ``scope`` narrows it: ``GLOBAL`` to the datasets attached to no device,
-        ``DEVICE`` to those belonging to a device as a whole, ``SHOT`` to those
-        on a shot.
+        ``scope`` narrows it: ``GLOBAL`` to the datasets attached to no facility,
+        ``FACILITY`` to those belonging to a facility as a whole, ``EXPERIMENT`` to those
+        on an experiment.
 
         ``properties`` filters on the dataset's own properties;
-        ``shot_properties`` on those of its parent shot. A dataset with no shot
-        never matches ``shot_properties``. To scope to one device, use
-        ``get_datasets_for_device`` rather than filtering here.
+        ``experiment_properties`` on those of its parent experiment. A dataset with no experiment
+        never matches ``experiment_properties``. To scope to one facility, use
+        ``get_datasets_for_facility`` rather than filtering here.
 
         A dataset that ``user`` may read a replacement of is listed only with
         ``include_replaced``.
@@ -231,11 +231,11 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             limit=limit,
             name=name,
             properties=properties,
-            shot_properties=shot_properties,
+            experiment_properties=experiment_properties,
             activity_type=activity_type,
             source=source,
             activity_id=activity_id,
-            shot_id_prefix=shot_id_prefix,
+            experiment_id_prefix=experiment_id_prefix,
             include_replaced=include_replaced,
         )
 
@@ -243,18 +243,18 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         self,
         user: AuthenticatedUser,
         *,
-        device_name: str | None = None,
-        shot_id: str | None = None,
-        scope: CatalogueScope | DeviceScope = CatalogueScope.ALL,
+        facility_name: str | None = None,
+        experiment_id: str | None = None,
+        scope: CatalogueScope | FacilityScope = CatalogueScope.ALL,
         offset: int,
         limit: int,
         name: str | None = None,
         properties: list[str] | None = None,
-        shot_properties: list[str] | None = None,
+        experiment_properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
         activity_id: int | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Dataset]:
         """The page of datasets a listing asks for, filtered by access level.
@@ -263,7 +263,9 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         thing wherever it is offered.
         """
         statement = select(Dataset).where(
-            *scope_clauses(col(Dataset.device_name), col(Dataset.shot_id), scope),
+            *scope_clauses(
+                col(Dataset.facility_name), col(Dataset.experiment_id), scope
+            ),
             *_listed(self.session, include_replaced, user),
             *property_clauses(Dataset, properties),
             *activity_clauses(
@@ -273,17 +275,21 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                 activity_id,
                 readable_source_clause(self.session, source, user),
             ),
-            *shot_id_prefix_clauses(col(Dataset.shot_id), shot_id_prefix),
+            *experiment_id_prefix_clauses(
+                col(Dataset.experiment_id), experiment_id_prefix
+            ),
         )
-        if device_name is not None:
+        if facility_name is not None:
             statement = statement.where(
-                col(Dataset.device_name) == normalise_device_name(device_name)
+                col(Dataset.facility_name) == normalise_facility_name(facility_name)
             )
-        if shot_id is not None:
-            statement = statement.where(col(Dataset.shot_id) == shot_id)
+        if experiment_id is not None:
+            statement = statement.where(col(Dataset.experiment_id) == experiment_id)
         if name is not None:
             statement = statement.where(col(Dataset.name) == name)
-        statement = self._apply_shot_properties(statement, shot_properties, user)
+        statement = self._apply_experiment_properties(
+            statement, experiment_properties, user
+        )
         page = read_page(
             self.session,
             Dataset,
@@ -292,50 +298,56 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             offset=offset,
             limit=limit,
         )
-        if shot_properties:
-            self._record_matched_shots(page)
+        if experiment_properties:
+            self._record_matched_experiments(page)
         return page
 
-    def _apply_shot_properties(
+    def _apply_experiment_properties(
         self,
         statement,
-        shot_properties: list[str] | None,
+        experiment_properties: list[str] | None,
         user: AuthenticatedUser,
     ):
-        """Join Dataset to its parent Shot and filter on the shot's properties.
+        """Join Dataset to its parent Experiment and filter on the experiment's properties.
 
         Every listing that offers it goes through ``_list``, so the two-level
         query behaves identically wherever it is offered.
 
-        Only shots ``user`` may read can match. A public dataset can belong to a
-        restricted shot, and without this the filter would answer questions about
-        that shot's properties.
+        Only experiments ``user`` may read can match. A public dataset can belong to a
+        restricted experiment, and without this the filter would answer questions about
+        that experiment's properties.
         """
-        if not shot_properties:
+        if not experiment_properties:
             return statement
-        matching = property_clauses(Shot, shot_properties)
+        matching = property_clauses(Experiment, experiment_properties)
         return statement.join(
-            Shot,
-            (col(Dataset.shot_id) == col(Shot.id))
-            & (col(Dataset.device_name) == col(Shot.device_name)),
+            Experiment,
+            (col(Dataset.experiment_id) == col(Experiment.id))
+            & (col(Dataset.facility_name) == col(Experiment.facility_name)),
         ).where(
             *matching,
-            readable_clause(self.session, Shot, user, select(Shot).where(*matching)),
+            readable_clause(
+                self.session, Experiment, user, select(Experiment).where(*matching)
+            ),
         )
 
-    def _record_matched_shots(self, datasets: Sequence[Dataset]) -> None:
-        """Record in the audit trail, as listed, the restricted shots of
-        ``datasets``. A ``shot_property`` filter chose each one by its shot's
-        metadata, so the listing shows that each of those shots matched."""
-        keys = list({(d.device_name, d.shot_id) for d in datasets if d.shot_id})
+    def _record_matched_experiments(self, datasets: Sequence[Dataset]) -> None:
+        """Record in the audit trail, as listed, the restricted experiments of
+        ``datasets``. A ``experiment_property`` filter chose each one by its experiment's
+        metadata, so the listing shows that each of those experiments matched."""
+        keys = list(
+            {(d.facility_name, d.experiment_id) for d in datasets if d.experiment_id}
+        )
         if not keys:
             return
-        shots = self.session.exec(
-            select(Shot).where(tuple_(col(Shot.device_name), col(Shot.id)).in_(keys))
+        experiments = self.session.exec(
+            select(Experiment).where(
+                tuple_(col(Experiment.facility_name), col(Experiment.id)).in_(keys)
+            )
         ).all()
-        policies = get_effective_policies(shots, self.session)
-        for shot, policy in zip(shots, policies, strict=True):
-            record_restricted_read(shot, policy.access_level, ReadTier.LISTED)
+        policies = get_effective_policies(experiments, self.session)
+        for experiment, policy in zip(experiments, policies, strict=True):
+            record_restricted_read(experiment, policy.access_level, ReadTier.LISTED)
 
     def get_readable_or_raise(
         self, dataset_id: int, user: AuthenticatedUser
@@ -365,7 +377,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         return activity
 
     def create(self, obj_in: DatasetCreate, user: AuthenticatedUser) -> Dataset:
-        """Create a new dataset. Handles global, device, or shot context.
+        """Create a new dataset. Handles global, facility, or experiment context.
 
         Naming an Activity needs write access to it. An Activity's outputs are
         created through ``add`` instead, with the Activity they belong to.
@@ -387,22 +399,22 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         409, and the transaction is rolled back.
         """
         validate_allowed_idps(obj_in.allowed_idps)
-        obj_in.device_name = normalise_device_name(obj_in.device_name)
+        obj_in.facility_name = normalise_facility_name(obj_in.facility_name)
         self._resolve_and_authorize_context(obj_in, user)
 
         origin = obj_in.origin
         self._reject_duplicate(
             name=obj_in.name,
-            device_name=obj_in.device_name,
-            shot_id=obj_in.shot_id,
+            facility_name=obj_in.facility_name,
+            experiment_id=obj_in.experiment_id,
             activity_id=obj_in.activity_id,
             origin=origin,
         )
         self._validate_references(obj_in)
         self._validate_replacements(
             obj_in.replaces,
-            device_name=obj_in.device_name,
-            shot_id=obj_in.shot_id,
+            facility_name=obj_in.facility_name,
+            experiment_id=obj_in.experiment_id,
             activity_id=obj_in.activity_id,
         )
 
@@ -434,37 +446,39 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
     def _resolve_and_authorize_context(
         self, obj_in: DatasetCreate, user: AuthenticatedUser
     ) -> None:
-        """Validate the dataset's context (global / device / shot) and authorize the
-        caller for it. Raises if the shot or device is missing, or the user holds
+        """Validate the dataset's context (global / facility / experiment) and authorize the
+        caller for it. Raises if the experiment or facility is missing, or the user holds
         none of its write roles."""
-        if obj_in.shot_id:
-            if not obj_in.device_name:
+        if obj_in.experiment_id:
+            if not obj_in.facility_name:
                 raise FDSValidationError(
-                    "Device name is required when specifying a shot_id"
+                    "Facility name is required when specifying an experiment_id"
                 )
-            shot = self.session.exec(
-                select(Shot).where(
-                    Shot.device_name == obj_in.device_name,
-                    Shot.id == obj_in.shot_id,
+            experiment = self.session.exec(
+                select(Experiment).where(
+                    Experiment.facility_name == obj_in.facility_name,
+                    Experiment.id == obj_in.experiment_id,
                 )
             ).first()
-            if not shot:
+            if not experiment:
                 raise ResourceNotFoundError(
-                    f"Shot {obj_in.shot_id} not found for device {obj_in.device_name}"
+                    f"Experiment {obj_in.experiment_id} not found for facility {obj_in.facility_name}"
                 )
-        elif obj_in.device_name:
-            stmt = select(Device).where(Device.name == obj_in.device_name)
+        elif obj_in.facility_name:
+            stmt = select(Facility).where(Facility.name == obj_in.facility_name)
             if not self.session.exec(stmt).first():
-                raise DeviceNotFoundError(f"Device '{obj_in.device_name}' not found")
-        check_create(self.session, user, obj_in.device_name, obj_in.shot_id)
+                raise FacilityNotFoundError(
+                    f"Facility '{obj_in.facility_name}' not found"
+                )
+        check_create(self.session, user, obj_in.facility_name, obj_in.experiment_id)
         check_sets_write_roles(user, obj_in.write_roles)
 
     def _reject_duplicate(
         self,
         *,
         name: str,
-        device_name: str | None,
-        shot_id: str | None,
+        facility_name: str | None,
+        experiment_id: str | None,
         activity_id: int | None,
         origin: str | None,
         exclude_id: int | None = None,
@@ -475,8 +489,8 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         would otherwise mask the duplicate behind a misleading error."""
         duplicate = select(Dataset).where(
             Dataset.name == name,
-            Dataset.device_name == device_name,
-            Dataset.shot_id == shot_id,
+            Dataset.facility_name == facility_name,
+            Dataset.experiment_id == experiment_id,
         )
         if exclude_id is not None:
             duplicate = duplicate.where(Dataset.id != exclude_id)
@@ -493,20 +507,20 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         """Enforce reference (geometry / calibration) write rules before any DB work."""
         for kind in REFERENCE_KINDS:
             ReferenceService(self.session, kind).validate_new_version(
-                obj_in.device_name,
+                obj_in.facility_name,
                 getattr(obj_in, kind.roles_attr),
                 obj_in.applies_to,
                 order=getattr(obj_in, kind.order_attr) if kind.order_attr else None,
                 references=getattr(obj_in, kind.references_attr),
-                shot_id=obj_in.shot_id,
+                experiment_id=obj_in.experiment_id,
             )
 
     def _validate_replacements(
         self,
         replaces: Sequence[int],
         *,
-        device_name: str | None,
-        shot_id: str | None,
+        facility_name: str | None,
+        experiment_id: str | None,
         activity_id: int | None,
         dataset_id: int | None = None,
     ) -> None:
@@ -527,8 +541,8 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             Dataset,
             DatasetReplacement,
             replaces,
-            device_name=device_name,
-            shot_id=shot_id,
+            facility_name=facility_name,
+            experiment_id=experiment_id,
             record_id=dataset_id,
         )
 
@@ -760,15 +774,15 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         db_obj = self.get_or_raise(id)
         check_write(db_obj, self.session, user)
 
-        if obj_in.device_name is not None:
-            obj_in.device_name = normalise_device_name(obj_in.device_name)
+        if obj_in.facility_name is not None:
+            obj_in.facility_name = normalise_facility_name(obj_in.facility_name)
 
         # Prevent changing context during update
         sent = obj_in.model_fields_set
-        if "device_name" in sent and obj_in.device_name != db_obj.device_name:
-            raise ForbiddenError("Cannot move a dataset between device contexts")
-        if "shot_id" in sent and obj_in.shot_id != db_obj.shot_id:
-            raise ForbiddenError("Cannot move a dataset between shots")
+        if "facility_name" in sent and obj_in.facility_name != db_obj.facility_name:
+            raise ForbiddenError("Cannot move a dataset between facility contexts")
+        if "experiment_id" in sent and obj_in.experiment_id != db_obj.experiment_id:
+            raise ForbiddenError("Cannot move a dataset between experiments")
 
         # Validate updated policy fields against the resulting effective state.
         # Use incoming value if provided, else fall back to the stored value.
@@ -785,8 +799,8 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
 
         self._reject_duplicate(
             name=update_data.get("name", db_obj.name),
-            device_name=update_data.get("device_name", db_obj.device_name),
-            shot_id=update_data.get("shot_id", db_obj.shot_id),
+            facility_name=update_data.get("facility_name", db_obj.facility_name),
+            experiment_id=update_data.get("experiment_id", db_obj.experiment_id),
             activity_id=update_data.get("activity_id", db_obj.activity_id),
             origin=db_obj.origin,
             exclude_id=id,
@@ -807,12 +821,12 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                 else None
             )
             ReferenceService(self.session, kind).validate_new_version(
-                db_obj.device_name,
+                db_obj.facility_name,
                 effective_roles,
                 effective_applies_to,
                 order=effective_order,
                 references=effective_references,
-                shot_id=db_obj.shot_id,
+                experiment_id=db_obj.experiment_id,
                 exclude_id=db_obj.id,
             )
 
@@ -829,8 +843,8 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             )
             self._validate_replacements(
                 sorted(wanted),
-                device_name=db_obj.device_name,
-                shot_id=db_obj.shot_id,
+                facility_name=db_obj.facility_name,
+                experiment_id=db_obj.experiment_id,
                 activity_id=update_data.get("activity_id", db_obj.activity_id),
                 dataset_id=db_obj.id,
             )
@@ -871,57 +885,57 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                 f"{derivation} would be deleted with it."
             )
 
-    def get_datasets_for_device(
+    def get_datasets_for_facility(
         self,
-        device_name: str,
+        facility_name: str,
         user: AuthenticatedUser = ANONYMOUS_USER,
-        scope: DeviceScope = DeviceScope.ALL,
+        scope: FacilityScope = FacilityScope.ALL,
         offset: int = 0,
         limit: int = 100,
         name: str | None = None,
         properties: list[str] | None = None,
-        shot_properties: list[str] | None = None,
+        experiment_properties: list[str] | None = None,
         activity_type: ActivityType | None = None,
         source: str | None = None,
         activity_id: int | None = None,
-        shot_id_prefix: str | None = None,
+        experiment_id_prefix: str | None = None,
         include_replaced: bool = False,
     ) -> Sequence[Dataset]:
         """
-        Get datasets hosted by a device, filtering by access.
+        Get datasets hosted by a facility, filtering by access.
 
-        ``scope`` narrows the listing: ``ALL`` returns device-level and
-        shot-level datasets together, ``DEVICE`` only those belonging to the
-        device as a whole rather than to any one shot, ``SHOT`` only those
-        attached to one of the device's shots.
+        ``scope`` narrows the listing: ``ALL`` returns facility-level and
+        experiment-level datasets together, ``FACILITY`` only those belonging to the
+        facility as a whole rather than to any one experiment, ``EXPERIMENT`` only those
+        attached to one of the facility's experiments.
 
         ``properties`` filters on each dataset's own properties;
-        ``shot_properties`` on those of its parent shot, which answers questions
-        spanning both levels (e.g. equilibrium datasets from shots that had ELMs).
-        Since device-level datasets have no shot, combining ``shot_properties``
-        with ``scope=DEVICE`` matches nothing. A dataset that ``user`` may read a
+        ``experiment_properties`` on those of its parent experiment, which answers questions
+        spanning both levels (e.g. equilibrium datasets from experiments that had ELMs).
+        Since facility-level datasets have no experiment, combining ``experiment_properties``
+        with ``scope=FACILITY`` matches nothing. A dataset that ``user`` may read a
         replacement of is listed only with ``include_replaced``.
         """
         return self._list(
             user,
-            device_name=device_name,
+            facility_name=facility_name,
             scope=scope,
             offset=offset,
             limit=limit,
             name=name,
             properties=properties,
-            shot_properties=shot_properties,
+            experiment_properties=experiment_properties,
             activity_type=activity_type,
             source=source,
             activity_id=activity_id,
-            shot_id_prefix=shot_id_prefix,
+            experiment_id_prefix=experiment_id_prefix,
             include_replaced=include_replaced,
         )
 
-    def get_datasets_for_shot(
+    def get_datasets_for_experiment(
         self,
-        shot_id: str,
-        device_name: str,
+        experiment_id: str,
+        facility_name: str,
         user: AuthenticatedUser = ANONYMOUS_USER,
         offset: int = 0,
         limit: int = 100,
@@ -933,14 +947,14 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         include_replaced: bool = False,
     ) -> Sequence[Dataset]:
         """
-        Get all datasets for a specific shot (scoped by device name). A dataset
+        Get all datasets for a specific experiment (scoped by facility name). A dataset
         that ``user`` may read a replacement of is listed only with
         ``include_replaced``.
         """
         return self._list(
             user,
-            device_name=device_name,
-            shot_id=shot_id,
+            facility_name=facility_name,
+            experiment_id=experiment_id,
             offset=offset,
             limit=limit,
             name=name,
@@ -1139,28 +1153,35 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
         user: AuthenticatedUser | None,
     ) -> list[dict[str, list[DatasetRead] | None]]:
         """Each dataset's references of ``kinds`` as deduped read models by kind
-        name; ``None`` where it declares none or has no resolvable shot.
+        name; ``None`` where it declares none or has no resolvable experiment.
 
-        Resolution is anchored to the dataset's own shot. A resolved version's
+        Resolution is anchored to the dataset's own experiment. A resolved version's
         own references (calibrated geometry: a geometry version carrying
-        ``calibration_references``) resolve at that same shot, unless the version
+        ``calibration_references``) resolve at that same experiment, unless the version
         is one of its own ancestors, which breaks cycles. The whole page resolves
         together, and every version is built in one ``to_read_models`` call.
         """
-        shots = self._shots_with_references(datasets, kinds)
+        experiments = self._experiments_with_references(datasets, kinds)
         services = {
             kind.name: ReferenceService(self.session, kind) for kind in REFERENCE_KINDS
         }
         for service in services.values():
-            service.load({shot.device_name for shot in shots.values()})
+            service.load(
+                {experiment.facility_name for experiment in experiments.values()}
+            )
 
         roots: list[dict[str, list[_Reference]]] = [{} for _ in datasets]
         pending = [
-            _Pending(root, kind.name, versions, shot, frozenset())
+            _Pending(root, kind.name, versions, experiment, frozenset())
             for dataset, root in zip(datasets, roots, strict=True)
-            if (shot := shots.get((dataset.device_name, dataset.shot_id))) is not None
+            if (
+                experiment := experiments.get(
+                    (dataset.facility_name, dataset.experiment_id)
+                )
+            )
+            is not None
             for kind in kinds
-            if (versions := services[kind.name].resolve_references(dataset, shot))
+            if (versions := services[kind.name].resolve_references(dataset, experiment))
         ]
         served = self._follow_references(pending, services, user)
         built = self.to_read_models(
@@ -1179,22 +1200,25 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
             for root in roots
         ]
 
-    def _shots_with_references(
+    def _experiments_with_references(
         self, datasets: Sequence[Dataset], kinds: Sequence[ReferenceKind]
-    ) -> dict[tuple[str | None, str | None], Shot]:
-        """The shots of the ``datasets`` that declare references of ``kinds``, by
-        device and id, in one query."""
+    ) -> dict[tuple[str | None, str | None], Experiment]:
+        """The experiments of the ``datasets`` that declare references of ``kinds``, by
+        facility and id, in one query."""
         keys = {
-            (dataset.device_name, dataset.shot_id)
+            (dataset.facility_name, dataset.experiment_id)
             for dataset in datasets
-            if dataset.shot_id
+            if dataset.experiment_id
             and any(getattr(dataset, kind.references_attr) for kind in kinds)
         }
         if not keys:
             return {}
-        statement = select(Shot).where(tuple_(Shot.device_name, Shot.id).in_(keys))
+        statement = select(Experiment).where(
+            tuple_(Experiment.facility_name, Experiment.id).in_(keys)
+        )
         return {
-            (shot.device_name, shot.id): shot for shot in self.session.exec(statement)
+            (experiment.facility_name, experiment.id): experiment
+            for experiment in self.session.exec(statement)
         }
 
     def _follow_references(
@@ -1241,7 +1265,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                     for kind in REFERENCE_KINDS:
                         service = services[kind.name]
                         versions = service.resolve_references(
-                            reference.version, each.shot
+                            reference.version, each.experiment
                         )
                         if versions:
                             following.append(
@@ -1249,7 +1273,7 @@ class DatasetService(BaseService[Dataset, DatasetCreate, DatasetUpdate]):
                                     reference.nested,
                                     kind.name,
                                     versions,
-                                    each.shot,
+                                    each.experiment,
                                     ancestors,
                                 )
                             )

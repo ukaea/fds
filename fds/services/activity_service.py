@@ -49,7 +49,7 @@ class ActivityService(BaseService[Activity, ActivityCreate, ActivityUpdate]):
         can also be added or removed afterwards via the sub-resource methods.
         """
         # The outputs are checked as they are added: creating each needs write
-        # access to its device or shot.
+        # access to its facility or experiment.
         if not obj_in.outputs:
             check_is_admin(user)
 

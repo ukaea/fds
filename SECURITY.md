@@ -21,7 +21,7 @@ FDS is a metadata catalogue and data-access broker, so the parts most worth your
 attention are:
 
 - **Read access control.** `PUBLIC` / `EMBARGOED` / `RESTRICTED` levels are
-  inherited down Device → Shot → Dataset, and enforced in the service layer. A
+  inherited down Facility → Experiment → Dataset, and enforced in the service layer. A
   route that returns metadata the caller's policy does not permit is a
   vulnerability, including via a sub-resource or a semantic projection such as
   JSON-LD.

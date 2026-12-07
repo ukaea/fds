@@ -22,7 +22,7 @@ def get_data_access_credentials(
 
     Returns a manifest whose ``resource_map`` is keyed by dataset URL, each value
     holding the credential for that URL. Narrow what is vended for with
-    ``device_name``, ``shot_id`` or ``data_urls``; a body naming none of them
+    ``facility_name``, ``experiment_id`` or ``data_urls``; a body naming none of them
     vends nothing, so that a stray empty request cannot ask for the whole
     catalogue.
 

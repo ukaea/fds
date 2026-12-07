@@ -4,30 +4,30 @@ from sqlmodel import Session
 from fds.auth.security import AuthenticatedUser
 from fds.models.collection import CollectionCreate, CollectionUpdate
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import (
     ConflictError,
-    DeviceNotFoundError,
+    FacilityNotFoundError,
     FDSValidationError,
     ForbiddenError,
     ResourceNotFoundError,
 )
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
-@pytest.fixture(name="device_service")
-def device_service_fixture(session: Session) -> DeviceService:
-    return DeviceService(session)
+@pytest.fixture(name="facility_service")
+def facility_service_fixture(session: Session) -> FacilityService:
+    return FacilityService(session)
 
 
-@pytest.fixture(name="shot_service")
-def shot_service_fixture(session: Session) -> ShotService:
-    return ShotService(session)
+@pytest.fixture(name="experiment_service")
+def experiment_service_fixture(session: Session) -> ExperimentService:
+    return ExperimentService(session)
 
 
 @pytest.fixture(name="dataset_service")
@@ -40,14 +40,23 @@ def collection_service_fixture(session: Session) -> CollectionService:
     return CollectionService(session)
 
 
-def _make_device(device_service: DeviceService, admin: AuthenticatedUser, name="DEV"):
-    return device_service.create(DeviceCreate(name=name, type="Tokamak"), user=admin)
-
-
-def _make_shot(
-    shot_service: ShotService, admin: AuthenticatedUser, shot_id="s1", device="DEV"
+def _make_facility(
+    facility_service: FacilityService, admin: AuthenticatedUser, name="DEV"
 ):
-    return shot_service.create(ShotCreate(id=shot_id, device_name=device), user=admin)
+    return facility_service.create(
+        FacilityCreate(name=name, type="Tokamak"), user=admin
+    )
+
+
+def _make_experiment(
+    experiment_service: ExperimentService,
+    admin: AuthenticatedUser,
+    experiment_id="s1",
+    facility="DEV",
+):
+    return experiment_service.create(
+        ExperimentCreate(id=experiment_id, facility_name=facility), user=admin
+    )
 
 
 def _make_dataset(
@@ -56,12 +65,16 @@ def _make_dataset(
     name: str = "ds",
     level: int = 1,
     url: str = "s3://bucket/ds",
-    device_name: str | None = None,
-    shot_id: str | None = None,
+    facility_name: str | None = None,
+    experiment_id: str | None = None,
 ):
     return dataset_service.create(
         DatasetCreate(
-            name=name, level=level, url=url, device_name=device_name, shot_id=shot_id
+            name=name,
+            level=level,
+            url=url,
+            facility_name=facility_name,
+            experiment_id=experiment_id,
         ),
         user=admin,
     )
@@ -70,81 +83,83 @@ def _make_dataset(
 def test_create_global_collection(
     collection_service: CollectionService, admin_user: AuthenticatedUser
 ):
-    """A global Collection is created with no device or shot context."""
+    """A global Collection is created with no facility or experiment context."""
     col = collection_service.create(
         CollectionCreate(name="jintrac-run-42", title="JINTRAC Run 42"),
         admin_user,
     )
     assert col.id is not None
     assert col.name == "jintrac-run-42"
-    assert col.device_name is None
-    assert col.shot_id is None
+    assert col.facility_name is None
+    assert col.experiment_id is None
 
 
-def test_create_device_collection(
-    device_service: DeviceService,
+def test_create_facility_collection(
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """A device-scoped Collection is created with device_name set and shot_id absent."""
-    _make_device(device_service, admin_user)
+    """A facility-scoped Collection is created with facility_name set and experiment_id absent."""
+    _make_facility(facility_service, admin_user)
     col = collection_service.create(
-        CollectionCreate(name="machine-diagnostics", device_name="DEV"),
+        CollectionCreate(name="machine-diagnostics", facility_name="DEV"),
         admin_user,
     )
-    assert col.device_name == "dev"
-    assert col.shot_id is None
+    assert col.facility_name == "dev"
+    assert col.experiment_id is None
 
 
-def test_create_shot_collection(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_create_experiment_collection(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """A shot-scoped Collection is created with both device_name and shot_id set."""
-    _make_device(device_service, admin_user)
-    _make_shot(shot_service, admin_user)
+    """An experiment-scoped Collection is created with both facility_name and experiment_id set."""
+    _make_facility(facility_service, admin_user)
+    _make_experiment(experiment_service, admin_user)
     col = collection_service.create(
-        CollectionCreate(name="jintrac-outputs", device_name="DEV", shot_id="s1"),
+        CollectionCreate(
+            name="jintrac-outputs", facility_name="DEV", experiment_id="s1"
+        ),
         admin_user,
     )
-    assert col.device_name == "dev"
-    assert col.shot_id == "s1"
+    assert col.facility_name == "dev"
+    assert col.experiment_id == "s1"
 
 
-def test_create_collection_missing_device_name_for_shot(
+def test_create_collection_missing_facility_name_for_experiment(
     collection_service: CollectionService, admin_user: AuthenticatedUser
 ):
-    """Providing shot_id without device_name raises a validation error."""
-    with pytest.raises(FDSValidationError, match="device_name is required"):
+    """Providing experiment_id without facility_name raises a validation error."""
+    with pytest.raises(FDSValidationError, match="facility_name is required"):
         collection_service.create(
-            CollectionCreate(name="orphan", shot_id="s1"),
+            CollectionCreate(name="orphan", experiment_id="s1"),
             admin_user,
         )
 
 
-def test_create_collection_nonexistent_shot(
-    device_service: DeviceService,
+def test_create_collection_nonexistent_experiment(
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """Creating a Collection for a shot that does not exist raises ResourceNotFoundError."""
-    _make_device(device_service, admin_user)
+    """Creating a Collection for an experiment that does not exist raises ResourceNotFoundError."""
+    _make_facility(facility_service, admin_user)
     with pytest.raises(ResourceNotFoundError):
         collection_service.create(
-            CollectionCreate(name="bad", device_name="DEV", shot_id="ghost"),
+            CollectionCreate(name="bad", facility_name="DEV", experiment_id="ghost"),
             admin_user,
         )
 
 
-def test_create_collection_nonexistent_device(
+def test_create_collection_nonexistent_facility(
     collection_service: CollectionService, admin_user: AuthenticatedUser
 ):
-    """Creating a device-scoped Collection for a non-existent device raises DeviceNotFoundError."""
-    with pytest.raises(DeviceNotFoundError):
+    """Creating a facility-scoped Collection for a non-existent facility raises FacilityNotFoundError."""
+    with pytest.raises(FacilityNotFoundError):
         collection_service.create(
-            CollectionCreate(name="ghost-col", device_name="GHOST"),
+            CollectionCreate(name="ghost-col", facility_name="GHOST"),
             admin_user,
         )
 
@@ -159,17 +174,17 @@ def test_create_collection_name_collision(
 
 
 def test_create_collection_same_name_different_scope(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """The same name can be reused in different scopes (global vs device-level)."""
-    _make_device(device_service, admin_user)
+    """The same name can be reused in different scopes (global vs facility-level)."""
+    _make_facility(facility_service, admin_user)
     collection_service.create(CollectionCreate(name="results"), admin_user)
     col = collection_service.create(
-        CollectionCreate(name="results", device_name="DEV"), admin_user
+        CollectionCreate(name="results", facility_name="DEV"), admin_user
     )
-    assert col.device_name == "dev"
+    assert col.facility_name == "dev"
 
 
 def test_create_collection_unauthorized_global(
@@ -181,17 +196,17 @@ def test_create_collection_unauthorized_global(
         collection_service.create(CollectionCreate(name="forbidden"), non_admin)
 
 
-def test_create_collection_unauthorized_device(
-    device_service: DeviceService,
+def test_create_collection_unauthorized_facility(
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """A user without the device's write role cannot create a device-scoped Collection."""
-    _make_device(device_service, admin_user)
+    """A user without the facility's write role cannot create a facility-scoped Collection."""
+    _make_facility(facility_service, admin_user)
     wrong_user = AuthenticatedUser(id="other", roles=("other-write",))
     with pytest.raises(ForbiddenError):
         collection_service.create(
-            CollectionCreate(name="nope", device_name="DEV"), wrong_user
+            CollectionCreate(name="nope", facility_name="DEV"), wrong_user
         )
 
 
@@ -220,47 +235,51 @@ def test_get_multi_global(
     assert len(results) == 2
 
 
-def test_get_collections_for_device(
-    device_service: DeviceService,
+def test_get_collections_for_facility(
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """get_collections_for_device excludes shot-scoped and global Collections."""
-    _make_device(device_service, admin_user, name="D1")
-    _make_device(device_service, admin_user, name="D2")
+    """get_collections_for_facility excludes experiment-scoped and global Collections."""
+    _make_facility(facility_service, admin_user, name="D1")
+    _make_facility(facility_service, admin_user, name="D2")
     collection_service.create(
-        CollectionCreate(name="d1-col", device_name="D1"), admin_user
+        CollectionCreate(name="d1-col", facility_name="D1"), admin_user
     )
     collection_service.create(
-        CollectionCreate(name="d2-col", device_name="D2"), admin_user
+        CollectionCreate(name="d2-col", facility_name="D2"), admin_user
     )
     collection_service.create(CollectionCreate(name="global"), admin_user)
 
-    results = collection_service.get_collections_for_device("D1", user=admin_user)
+    results = collection_service.get_collections_for_facility("D1", user=admin_user)
     assert len(results) == 1
     assert results[0].name == "d1-col"
 
 
-def test_get_collections_for_shot(
-    device_service: DeviceService,
-    shot_service: ShotService,
+def test_get_collections_for_experiment(
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """get_collections_for_shot returns only Collections scoped to that shot."""
-    _make_device(device_service, admin_user)
-    _make_shot(shot_service, admin_user, shot_id="s1")
-    _make_shot(shot_service, admin_user, shot_id="s2")
+    """get_collections_for_experiment returns only Collections scoped to that experiment."""
+    _make_facility(facility_service, admin_user)
+    _make_experiment(experiment_service, admin_user, experiment_id="s1")
+    _make_experiment(experiment_service, admin_user, experiment_id="s2")
     collection_service.create(
-        CollectionCreate(name="run-a", device_name="DEV", shot_id="s1"), admin_user
+        CollectionCreate(name="run-a", facility_name="DEV", experiment_id="s1"),
+        admin_user,
     )
     collection_service.create(
-        CollectionCreate(name="run-b", device_name="DEV", shot_id="s2"), admin_user
+        CollectionCreate(name="run-b", facility_name="DEV", experiment_id="s2"),
+        admin_user,
     )
 
-    results = collection_service.get_collections_for_shot("s1", "DEV", user=admin_user)
+    results = collection_service.get_collections_for_experiment(
+        "s1", "DEV", user=admin_user
+    )
     assert len(results) == 1
-    assert results[0].shot_id == "s1"
+    assert results[0].experiment_id == "s1"
 
 
 def test_update_collection(
@@ -290,45 +309,46 @@ def test_update_collection_not_found(
         )
 
 
-def test_update_collection_cannot_change_device(
-    device_service: DeviceService,
+def test_update_collection_cannot_change_facility(
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """Attempting to change device_name during update raises ForbiddenError."""
-    _make_device(device_service, admin_user, name="D1")
-    _make_device(device_service, admin_user, name="D2")
+    """Attempting to change facility_name during update raises ForbiddenError."""
+    _make_facility(facility_service, admin_user, name="D1")
+    _make_facility(facility_service, admin_user, name="D2")
     col = collection_service.create(
-        CollectionCreate(name="col", device_name="D1"), admin_user
+        CollectionCreate(name="col", facility_name="D1"), admin_user
     )
     assert col.id is not None
     with pytest.raises(ForbiddenError):
         collection_service.update(
-            id=col.id, obj_in=CollectionUpdate(device_name="D2"), user=admin_user
+            id=col.id, obj_in=CollectionUpdate(facility_name="D2"), user=admin_user
         )
 
 
 @pytest.mark.parametrize(
-    ("shot_id", "update"),
+    ("experiment_id", "update"),
     [
-        (None, {"device_name": None}),
-        ("s1", {"shot_id": None}),
-        ("s1", {"device_name": None, "shot_id": None}),
+        (None, {"facility_name": None}),
+        ("s1", {"experiment_id": None}),
+        ("s1", {"facility_name": None, "experiment_id": None}),
     ],
 )
 def test_update_collection_cannot_clear_context(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
-    shot_id: str | None,
+    experiment_id: str | None,
     update: dict,
 ):
-    """Sending null for device_name or shot_id is a move, and is refused."""
-    _make_device(device_service, admin_user)
-    _make_shot(shot_service, admin_user)
+    """Sending null for facility_name or experiment_id is a move, and is refused."""
+    _make_facility(facility_service, admin_user)
+    _make_experiment(experiment_service, admin_user)
     col = collection_service.create(
-        CollectionCreate(name="col", device_name="DEV", shot_id=shot_id), admin_user
+        CollectionCreate(name="col", facility_name="DEV", experiment_id=experiment_id),
+        admin_user,
     )
     assert col.id is not None
     with pytest.raises(ForbiddenError):
@@ -337,31 +357,35 @@ def test_update_collection_cannot_clear_context(
         )
     stored = collection_service.get(col.id)
     assert stored is not None
-    assert (stored.device_name, stored.shot_id) == ("dev", shot_id)
+    assert (stored.facility_name, stored.experiment_id) == ("dev", experiment_id)
 
 
 @pytest.mark.parametrize(
-    ("device_name", "shot_id"), [(None, None), ("DEV", None), ("DEV", "s1")]
+    ("facility_name", "experiment_id"), [(None, None), ("DEV", None), ("DEV", "s1")]
 )
 def test_update_collection_accepts_its_current_context(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
-    device_name: str | None,
-    shot_id: str | None,
+    facility_name: str | None,
+    experiment_id: str | None,
 ):
     """Re-sending the current context, nulls included, is not a move."""
-    _make_device(device_service, admin_user)
-    _make_shot(shot_service, admin_user)
+    _make_facility(facility_service, admin_user)
+    _make_experiment(experiment_service, admin_user)
     col = collection_service.create(
-        CollectionCreate(name="col", device_name=device_name, shot_id=shot_id),
+        CollectionCreate(
+            name="col", facility_name=facility_name, experiment_id=experiment_id
+        ),
         admin_user,
     )
     assert col.id is not None
     updated = collection_service.update(
         id=col.id,
-        obj_in=CollectionUpdate(device_name=device_name, shot_id=shot_id, title="T"),
+        obj_in=CollectionUpdate(
+            facility_name=facility_name, experiment_id=experiment_id, title="T"
+        ),
         user=admin_user,
     )
     assert updated.title == "T"
@@ -386,17 +410,21 @@ def test_delete_collection_not_found(
 
 
 def test_add_and_remove_dataset(
-    device_service: DeviceService,
-    shot_service: ShotService,
+    facility_service: FacilityService,
+    experiment_service: ExperimentService,
     dataset_service: DatasetService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
     """A Dataset can be added to a Collection and removed again."""
-    _make_device(device_service, admin_user)
-    _make_shot(shot_service, admin_user)
+    _make_facility(facility_service, admin_user)
+    _make_experiment(experiment_service, admin_user)
     ds = _make_dataset(
-        dataset_service, admin_user, name="profiles", device_name="DEV", shot_id="s1"
+        dataset_service,
+        admin_user,
+        name="profiles",
+        facility_name="DEV",
+        experiment_id="s1",
     )
     assert ds.id is not None
     col = collection_service.create(CollectionCreate(name="run"), admin_user)
@@ -453,59 +481,59 @@ def test_remove_dataset_not_member(
 
 
 def test_create_collection_refuses_a_dataset_the_caller_cannot_read(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
     """Naming a Dataset in a new Collection needs read access to the Dataset."""
-    device_service.create(
-        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MINE", write_roles=["mine-write"]), admin_user
     )
-    device_service.create(
-        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
     )
     ours = _make_dataset(
-        dataset_service, admin_user, url="s3://bucket/ours", device_name="MINE"
+        dataset_service, admin_user, url="s3://bucket/ours", facility_name="MINE"
     )
     theirs = _make_dataset(
-        dataset_service, admin_user, url="s3://bucket/theirs", device_name="THEIRS"
+        dataset_service, admin_user, url="s3://bucket/theirs", facility_name="THEIRS"
     )
     assert ours.id is not None and theirs.id is not None
     writer = AuthenticatedUser(id="writer", roles=("mine-write",))
 
     collection_service.create(
-        CollectionCreate(name="ours", device_name="MINE", datasets=[ours.id]), writer
+        CollectionCreate(name="ours", facility_name="MINE", datasets=[ours.id]), writer
     )
     with pytest.raises(ForbiddenError):
         collection_service.create(
-            CollectionCreate(name="mixed", device_name="MINE", datasets=[theirs.id]),
+            CollectionCreate(name="mixed", facility_name="MINE", datasets=[theirs.id]),
             writer,
         )
 
 
 def test_add_dataset_refuses_a_dataset_the_caller_cannot_read(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
     """Adding a Dataset to a Collection needs read access to the Dataset."""
-    device_service.create(
-        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MINE", write_roles=["mine-write"]), admin_user
     )
-    device_service.create(
-        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
     )
     ours = _make_dataset(
-        dataset_service, admin_user, url="s3://bucket/ours", device_name="MINE"
+        dataset_service, admin_user, url="s3://bucket/ours", facility_name="MINE"
     )
     theirs = _make_dataset(
-        dataset_service, admin_user, url="s3://bucket/theirs", device_name="THEIRS"
+        dataset_service, admin_user, url="s3://bucket/theirs", facility_name="THEIRS"
     )
     assert ours.id is not None and theirs.id is not None
     col = collection_service.create(
-        CollectionCreate(name="run", device_name="MINE"), admin_user
+        CollectionCreate(name="run", facility_name="MINE"), admin_user
     )
     assert col.id is not None
     writer = AuthenticatedUser(id="writer", roles=("mine-write",))
@@ -578,25 +606,25 @@ def test_add_child_collection_duplicate(
 
 
 def test_add_child_collection_refuses_a_child_the_caller_cannot_read(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
     """Nesting a Collection needs read access to the child."""
-    device_service.create(
-        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MINE", write_roles=["mine-write"]), admin_user
     )
-    device_service.create(
-        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
     )
     parent = collection_service.create(
-        CollectionCreate(name="parent", device_name="MINE"), admin_user
+        CollectionCreate(name="parent", facility_name="MINE"), admin_user
     )
     ours = collection_service.create(
-        CollectionCreate(name="ours", device_name="MINE"), admin_user
+        CollectionCreate(name="ours", facility_name="MINE"), admin_user
     )
     theirs = collection_service.create(
-        CollectionCreate(name="theirs", device_name="THEIRS"), admin_user
+        CollectionCreate(name="theirs", facility_name="THEIRS"), admin_user
     )
     assert parent.id is not None and ours.id is not None and theirs.id is not None
     writer = AuthenticatedUser(id="writer", roles=("mine-write",))
@@ -607,24 +635,24 @@ def test_add_child_collection_refuses_a_child_the_caller_cannot_read(
 
 
 def test_writer_removes_members_they_cannot_read(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     dataset_service: DatasetService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
     """Removing a member from a Collection needs only write access to the Collection."""
-    device_service.create(
-        DeviceCreate(name="MINE", write_roles=["mine-write"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="MINE", write_roles=["mine-write"]), admin_user
     )
-    device_service.create(
-        DeviceCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
+    facility_service.create(
+        FacilityCreate(name="THEIRS", read_roles=["theirs-read"]), admin_user
     )
-    dataset = _make_dataset(dataset_service, admin_user, device_name="THEIRS")
+    dataset = _make_dataset(dataset_service, admin_user, facility_name="THEIRS")
     child = collection_service.create(
-        CollectionCreate(name="theirs", device_name="THEIRS"), admin_user
+        CollectionCreate(name="theirs", facility_name="THEIRS"), admin_user
     )
     parent = collection_service.create(
-        CollectionCreate(name="parent", device_name="MINE"), admin_user
+        CollectionCreate(name="parent", facility_name="MINE"), admin_user
     )
     assert dataset.id is not None and child.id is not None and parent.id is not None
     collection_service.add_dataset(parent.id, dataset.id, admin_user)
@@ -672,17 +700,17 @@ def test_child_collections_not_recursive_in_read_model(
 
 
 def test_to_read_model_effective_access_level(
-    device_service: DeviceService,
+    facility_service: FacilityService,
     collection_service: CollectionService,
     admin_user: AuthenticatedUser,
 ):
-    """effective_access_level is resolved from the device when not set on the Collection."""
-    device_service.create(
-        DeviceCreate(name="PUB", type="Test", access_level=AccessLevel.PUBLIC),
+    """effective_access_level is resolved from the facility when not set on the Collection."""
+    facility_service.create(
+        FacilityCreate(name="PUB", type="Test", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
     col = collection_service.create(
-        CollectionCreate(name="col", device_name="PUB"),
+        CollectionCreate(name="col", facility_name="PUB"),
         admin_user,
     )
     read = collection_service.to_read_model(col, user=admin_user)

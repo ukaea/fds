@@ -14,14 +14,14 @@ export const config = {
 // which answers from FDS with the media type intact.
 const IDENTIFIERS = [
   /^\/(datasets|collections|sources|activities)\/[^/]+$/,
-  /^\/devices\/[^/]+(\/shots\/[^/]+)?$/,
+  /^\/facilities\/[^/]+(\/experiments\/[^/]+)?$/,
   /^\/catalog$/,
 ];
 
 // The dataset pages, which plot the data they describe.
 const PLOTS_DATA = [
   /^\/datasets\/[^/]+$/,
-  /^\/devices\/[^/]+\/shots\/[^/]+\/datasets\/[^/]+$/,
+  /^\/facilities\/[^/]+\/experiments\/[^/]+\/datasets\/[^/]+$/,
 ];
 
 // The page and the JSON-LD share an address, but no Vary is set here: Next

@@ -45,11 +45,11 @@ def first_answers_second_times_out(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout("timed out", request=request)
 
 
-def simulations_on_shots_from_304(request: httpx.Request) -> httpx.Response:
+def simulations_on_experiments_from_304(request: httpx.Request) -> httpx.Response:
     if (
-        request.url.path == "/v1/devices/mast/datasets"
+        request.url.path == "/v1/facilities/mast/datasets"
         and request.url.params.get("activity_type") == "simulation"
-        and request.url.params.get("shot_id_prefix") == "304"
+        and request.url.params.get("experiment_id_prefix") == "304"
         and request.url.params.get_list("property") == ["confinement_mode:H-mode"]
         and "activity_id" not in request.url.params
     ):
@@ -86,7 +86,9 @@ def test_search_reports_each_members_answer_in_order(
         ),
     )
 
-    response = test_client.get("/v1/federation/devices/mast/shots/30421/datasets")
+    response = test_client.get(
+        "/v1/federation/facilities/mast/experiments/30421/datasets"
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -142,15 +144,15 @@ def test_search_passes_the_listings_filters_to_members(
         lambda: FederationService(
             [FIRST],
             timeout=5,
-            transport=httpx.MockTransport(simulations_on_shots_from_304),
+            transport=httpx.MockTransport(simulations_on_experiments_from_304),
         ),
     )
 
     response = test_client.get(
-        "/v1/federation/devices/mast/datasets",
+        "/v1/federation/facilities/mast/datasets",
         params={
             "activity_type": "simulation",
-            "shot_id_prefix": "304",
+            "experiment_id_prefix": "304",
             "property": "confinement_mode:H-mode",
             # An Activity's id in this catalogue means nothing to a member, so
             # it is not passed on.
@@ -166,28 +168,30 @@ def test_search_passes_the_listings_filters_to_members(
     ]
 
 
-def equilibrium_on_shot_30421(request: httpx.Request) -> httpx.Response:
+def equilibrium_on_experiment_30421(request: httpx.Request) -> httpx.Response:
     if (
-        request.url.path == "/v1/devices/mast/shots/30421/datasets"
+        request.url.path == "/v1/facilities/mast/experiments/30421/datasets"
         and request.url.params.get("name") == "equilibrium"
     ):
         return httpx.Response(200, json=ANSWER, headers=LD)
     return httpx.Response(404)
 
 
-def test_shot_search_passes_the_name_to_members(
+def test_experiment_search_passes_the_name_to_members(
     test_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setitem(
         app.dependency_overrides,
         get_federation_service,
         lambda: FederationService(
-            [FIRST], timeout=5, transport=httpx.MockTransport(equilibrium_on_shot_30421)
+            [FIRST],
+            timeout=5,
+            transport=httpx.MockTransport(equilibrium_on_experiment_30421),
         ),
     )
 
     response = test_client.get(
-        "/v1/federation/devices/mast/shots/30421/datasets",
+        "/v1/federation/facilities/mast/experiments/30421/datasets",
         params={"name": "equilibrium"},
     )
 

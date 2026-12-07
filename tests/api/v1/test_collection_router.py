@@ -9,46 +9,49 @@ from fds.auth.security import AuthenticatedUser
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import CollectionCreate, CollectionMember
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.file_access import S3Credentials
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services import collection_service as collection_service_module
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 from tests.conftest import resource
 
 admin_user = AuthenticatedUser(id="admin", roles=("fds-admin",))
 
 
-def _make_device(session: Session, name="DEV"):
-    DeviceService(session).create(
-        DeviceCreate(name=name, type="Tokamak"), user=admin_user
+def _make_facility(session: Session, name="DEV"):
+    FacilityService(session).create(
+        FacilityCreate(name=name, type="Tokamak"), user=admin_user
     )
 
 
-def _make_shot(session: Session, shot_id="s1", device="DEV"):
-    ShotService(session).create(
-        ShotCreate(id=shot_id, device_name=device), user=admin_user
+def _make_experiment(session: Session, experiment_id="s1", facility="DEV"):
+    ExperimentService(session).create(
+        ExperimentCreate(id=experiment_id, facility_name=facility), user=admin_user
     )
 
 
 def _make_dataset(
-    session: Session, name: str = "ds", device: str = "DEV", shot_id: str | None = None
+    session: Session,
+    name: str = "ds",
+    facility: str = "DEV",
+    experiment_id: str | None = None,
 ) -> int:
     ds = DatasetService(session).create(
         DatasetCreate(
             name=name,
             level=1,
             url=f"s3://bucket/{name}",
-            device_name=device,
-            shot_id=shot_id,
+            facility_name=facility,
+            experiment_id=experiment_id,
         ),
         user=admin_user,
     )
@@ -59,13 +62,16 @@ def _make_dataset(
 def _make_collection(
     session: Session,
     name: str,
-    device: str | None = None,
-    shot_id: str | None = None,
+    facility: str | None = None,
+    experiment_id: str | None = None,
     activity_id: int | None = None,
 ) -> int:
     col = CollectionService(session).create(
         CollectionCreate(
-            name=name, device_name=device, shot_id=shot_id, activity_id=activity_id
+            name=name,
+            facility_name=facility,
+            experiment_id=experiment_id,
+            activity_id=activity_id,
         ),
         user=admin_user,
     )
@@ -84,8 +90,8 @@ def test_create_global_collection(test_client: TestClient, admin_user_token: dic
     data = response.json()
     assert data["name"] == "jintrac-42"
     assert data["title"] == "JINTRAC Run 42"
-    assert "device_name" not in data
-    assert "shot_id" not in data
+    assert "facility_name" not in data
+    assert "experiment_id" not in data
 
 
 def test_create_global_collection_unauthorized(
@@ -118,47 +124,51 @@ def test_read_all_collections_by_scope(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
     """GET /collections lists every kind of Collection unless `scope` picks one."""
-    _make_device(session)
-    _make_shot(session)
+    _make_facility(session)
+    _make_experiment(session)
     _make_collection(session, "global-col")
-    _make_collection(session, "device-col", device="DEV")
-    _make_collection(session, "shot-col", device="DEV", shot_id="s1")
+    _make_collection(session, "facility-col", facility="DEV")
+    _make_collection(session, "experiment-col", facility="DEV", experiment_id="s1")
 
     response = test_client.get("/v1/collections", headers=admin_user_token)
     assert response.status_code == 200
     assert {c["name"] for c in response.json()} == {
         "global-col",
-        "device-col",
-        "shot-col",
+        "facility-col",
+        "experiment-col",
     }
 
     response = test_client.get("/v1/collections?scope=global", headers=admin_user_token)
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["global-col"]
 
-    response = test_client.get("/v1/collections?scope=device", headers=admin_user_token)
+    response = test_client.get(
+        "/v1/collections?scope=facility", headers=admin_user_token
+    )
     assert response.status_code == 200
-    assert [c["name"] for c in response.json()] == ["device-col"]
+    assert [c["name"] for c in response.json()] == ["facility-col"]
 
-    response = test_client.get("/v1/collections?scope=shot", headers=admin_user_token)
+    response = test_client.get(
+        "/v1/collections?scope=experiment", headers=admin_user_token
+    )
     assert response.status_code == 200
-    assert [c["name"] for c in response.json()] == ["shot-col"]
+    assert [c["name"] for c in response.json()] == ["experiment-col"]
 
 
 def test_find_global_collection_by_name(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
     """The listing's name filter finds a global Collection by name."""
-    _make_device(session)
+    _make_facility(session)
     _make_collection(session, "named-run")
-    _make_collection(session, "named-run", device="DEV")
+    _make_collection(session, "named-run", facility="DEV")
     _make_collection(session, "other-run")
 
     response = test_client.get(
         "/v1/collections?scope=global&name=named-run", headers=admin_user_token
     )
     assert response.status_code == 200
-    assert [(c["name"], c.get("device_name")) for c in response.json()] == [
+    assert [(c["name"], c.get("facility_name")) for c in response.json()] == [
         ("named-run", None)
     ]
 
@@ -172,83 +182,87 @@ def test_find_collection_by_absent_name(
     assert response.json() == []
 
 
-def test_find_device_collection_named_like_a_fixed_route(
+def test_find_facility_collection_named_like_a_fixed_route(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """A device-level Collection named ``properties`` is found through the listing,
+    """A facility-level Collection named ``properties`` is found through the listing,
     since its by-name path is the property summary."""
-    _make_device(session)
-    _make_collection(session, "properties", device="DEV")
+    _make_facility(session)
+    _make_collection(session, "properties", facility="DEV")
 
     response = test_client.get(
-        "/v1/devices/DEV/collections?scope=device&name=properties",
+        "/v1/facilities/DEV/collections?scope=facility&name=properties",
         headers=admin_user_token,
     )
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["properties"]
 
 
-def test_create_device_collection(
+def test_create_facility_collection(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """POST /devices/{device}/collections creates a device-level Collection."""
-    _make_device(session)
+    """POST /facilities/{facility}/collections creates a facility-level Collection."""
+    _make_facility(session)
 
     response = test_client.post(
-        "/v1/devices/DEV/collections",
+        "/v1/facilities/DEV/collections",
         headers=admin_user_token,
         json={"name": "machine-diags"},
     )
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "machine-diags"
-    assert data["device_name"] == "dev"
-    assert "shot_id" not in data
+    assert data["facility_name"] == "dev"
+    assert "experiment_id" not in data
 
 
-def test_read_device_collections(
+def test_read_facility_collections(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """GET /devices/{device}/collections leaves out global Collections."""
-    _make_device(session)
-    _make_collection(session, "d-col-1", device="DEV")
+    """GET /facilities/{facility}/collections leaves out global Collections."""
+    _make_facility(session)
+    _make_collection(session, "d-col-1", facility="DEV")
     _make_collection(session, "global-col")
 
-    response = test_client.get("/v1/devices/DEV/collections", headers=admin_user_token)
+    response = test_client.get(
+        "/v1/facilities/DEV/collections", headers=admin_user_token
+    )
     assert response.status_code == 200
     names = [c["name"] for c in response.json()]
     assert "d-col-1" in names
     assert "global-col" not in names
 
 
-def test_read_device_collections_by_scope(
+def test_read_facility_collections_by_scope(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """GET /devices/{device}/collections includes its shots' Collections."""
-    _make_device(session)
-    _make_shot(session)
-    _make_collection(session, "device-col", device="DEV")
-    _make_collection(session, "shot-col", device="DEV", shot_id="s1")
-
-    response = test_client.get("/v1/devices/DEV/collections", headers=admin_user_token)
-    assert response.status_code == 200
-    assert {c["name"] for c in response.json()} == {"device-col", "shot-col"}
+    """GET /facilities/{facility}/collections includes its experiments' Collections."""
+    _make_facility(session)
+    _make_experiment(session)
+    _make_collection(session, "facility-col", facility="DEV")
+    _make_collection(session, "experiment-col", facility="DEV", experiment_id="s1")
 
     response = test_client.get(
-        "/v1/devices/DEV/collections?scope=device", headers=admin_user_token
+        "/v1/facilities/DEV/collections", headers=admin_user_token
     )
     assert response.status_code == 200
-    assert [c["name"] for c in response.json()] == ["device-col"]
+    assert {c["name"] for c in response.json()} == {"facility-col", "experiment-col"}
 
     response = test_client.get(
-        "/v1/devices/DEV/collections?scope=shot", headers=admin_user_token
+        "/v1/facilities/DEV/collections?scope=facility", headers=admin_user_token
     )
     assert response.status_code == 200
-    assert [c["name"] for c in response.json()] == ["shot-col"]
+    assert [c["name"] for c in response.json()] == ["facility-col"]
 
-    # Nothing under a device is global.
     response = test_client.get(
-        "/v1/devices/DEV/collections?scope=global", headers=admin_user_token
+        "/v1/facilities/DEV/collections?scope=experiment", headers=admin_user_token
+    )
+    assert response.status_code == 200
+    assert [c["name"] for c in response.json()] == ["experiment-col"]
+
+    # Nothing under a facility is global.
+    response = test_client.get(
+        "/v1/facilities/DEV/collections?scope=global", headers=admin_user_token
     )
     assert response.status_code == 422
 
@@ -256,8 +270,8 @@ def test_read_device_collections_by_scope(
 def test_read_collections_by_the_run_they_bundle(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _make_device(session)
-    _make_shot(session)
+    _make_facility(session)
+    _make_experiment(session)
     jintrac = SourceService(session).create(
         SourceCreate(name="jintrac", kind=SourceKind.SOFTWARE), user=admin_user
     )
@@ -277,12 +291,16 @@ def test_read_collections_by_the_run_they_bundle(
         user=admin_user,
     )
     _make_collection(session, "curated")
-    _make_collection(session, "scenario", device="DEV", activity_id=prediction.id)
+    _make_collection(session, "scenario", facility="DEV", activity_id=prediction.id)
     _make_collection(
-        session, "jintrac-run", device="DEV", shot_id="s1", activity_id=simulation.id
+        session,
+        "jintrac-run",
+        facility="DEV",
+        experiment_id="s1",
+        activity_id=simulation.id,
     )
     _make_collection(
-        session, "efit-run", device="DEV", shot_id="s1", activity_id=analysis.id
+        session, "efit-run", facility="DEV", experiment_id="s1", activity_id=analysis.id
     )
 
     response = test_client.get(
@@ -302,14 +320,14 @@ def test_read_collections_by_the_run_they_bundle(
     assert [c["name"] for c in response.json()] == ["jintrac-run"]
 
     response = test_client.get(
-        "/v1/devices/DEV/collections?scope=shot&activity_type=simulation",
+        "/v1/facilities/DEV/collections?scope=experiment&activity_type=simulation",
         headers=admin_user_token,
     )
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["jintrac-run"]
 
     response = test_client.get(
-        "/v1/devices/DEV/shots/s1/collections?source=jintrac",
+        "/v1/facilities/DEV/experiments/s1/collections?source=jintrac",
         headers=admin_user_token,
     )
     assert response.status_code == 200
@@ -331,23 +349,29 @@ def test_read_collections_by_the_run_they_bundle(
 def test_filtering_by_run_leaves_out_collections_the_caller_cannot_read(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    _make_shot(session, "s1")
-    ShotService(session).create(
-        ShotCreate(id="s2", device_name="DEV", access_level=AccessLevel.RESTRICTED),
+    _make_experiment(session, "s1")
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id="s2", facility_name="DEV", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     activity = ActivityService(session).create(
         ActivityCreate(activity_type=ActivityType.SIMULATION), user=admin_user
     )
     _make_collection(
-        session, "open-run", device="DEV", shot_id="s1", activity_id=activity.id
+        session, "open-run", facility="DEV", experiment_id="s1", activity_id=activity.id
     )
     _make_collection(
-        session, "restricted-run", device="DEV", shot_id="s2", activity_id=activity.id
+        session,
+        "restricted-run",
+        facility="DEV",
+        experiment_id="s2",
+        activity_id=activity.id,
     )
 
     response = test_client.get(
@@ -360,8 +384,8 @@ def test_filtering_by_run_leaves_out_collections_the_caller_cannot_read(
 def test_collection_property_summary_takes_the_listing_filters(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _make_device(session)
-    _make_shot(session)
+    _make_facility(session)
+    _make_experiment(session)
     simulation = ActivityService(session).create(
         ActivityCreate(activity_type=ActivityType.SIMULATION), user=admin_user
     )
@@ -376,8 +400,8 @@ def test_collection_property_summary_takes_the_listing_filters(
     collections.create(
         CollectionCreate(
             name="jintrac-run",
-            device_name="DEV",
-            shot_id="s1",
+            facility_name="DEV",
+            experiment_id="s1",
             activity_id=simulation.id,
             scientific_metadata=[
                 ScientificProperty(name="confinement_mode", value="H-mode")
@@ -388,7 +412,7 @@ def test_collection_property_summary_takes_the_listing_filters(
     collections.create(
         CollectionCreate(
             name="scenario",
-            device_name="DEV",
+            facility_name="DEV",
             activity_id=prediction.id,
             scientific_metadata=[
                 ScientificProperty(name="confinement_mode", value="L-mode")
@@ -399,8 +423,8 @@ def test_collection_property_summary_takes_the_listing_filters(
     collections.create(
         CollectionCreate(
             name="efit-run",
-            device_name="DEV",
-            shot_id="s1",
+            facility_name="DEV",
+            experiment_id="s1",
             activity_id=analysis.id,
             scientific_metadata=[ScientificProperty(name="stage", value="1")],
         ),
@@ -424,14 +448,15 @@ def test_collection_property_summary_takes_the_listing_filters(
     assert set(mode["values"]) == {"H-mode", "L-mode"}
 
     response = test_client.get(
-        "/v1/devices/DEV/collections/properties?scope=shot", headers=admin_user_token
+        "/v1/facilities/DEV/collections/properties?scope=experiment",
+        headers=admin_user_token,
     )
     assert response.status_code == 200
     summary = response.json()
     assert summary["total"] == 2
     assert {p["name"] for p in summary["properties"]} == {"confinement_mode", "stage"}
 
-    for path in ("/v1/collections", "/v1/devices/DEV/collections"):
+    for path in ("/v1/collections", "/v1/facilities/DEV/collections"):
         response = test_client.get(
             f"{path}/properties?name=efit-run", headers=admin_user_token
         )
@@ -442,13 +467,15 @@ def test_collection_property_summary_takes_the_listing_filters(
 def test_collection_property_summary_leaves_out_what_the_caller_cannot_read(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    _make_shot(session, "s1")
-    ShotService(session).create(
-        ShotCreate(id="s2", device_name="DEV", access_level=AccessLevel.RESTRICTED),
+    _make_experiment(session, "s1")
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id="s2", facility_name="DEV", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     collections = CollectionService(session)
@@ -456,14 +483,14 @@ def test_collection_property_summary_leaves_out_what_the_caller_cannot_read(
     # collection the caller sees, and a property that cannot divide the scope
     # is left out of the summary.
     collections.create(
-        CollectionCreate(name="open-notes", device_name="DEV", shot_id="s1"),
+        CollectionCreate(name="open-notes", facility_name="DEV", experiment_id="s1"),
         user=admin_user,
     )
     collections.create(
         CollectionCreate(
             name="open-run",
-            device_name="DEV",
-            shot_id="s1",
+            facility_name="DEV",
+            experiment_id="s1",
             scientific_metadata=[
                 ScientificProperty(name="confinement_mode", value="H-mode")
             ],
@@ -473,8 +500,8 @@ def test_collection_property_summary_leaves_out_what_the_caller_cannot_read(
     collections.create(
         CollectionCreate(
             name="restricted-run",
-            device_name="DEV",
-            shot_id="s2",
+            facility_name="DEV",
+            experiment_id="s2",
             scientific_metadata=[
                 ScientificProperty(name="confinement_mode", value="L-mode")
             ],
@@ -492,39 +519,40 @@ def test_collection_property_summary_leaves_out_what_the_caller_cannot_read(
     assert mode["values"] == ["H-mode"]
 
 
-def test_collection_property_summary_of_an_unknown_device_is_a_404(
+def test_collection_property_summary_of_an_unknown_facility_is_a_404(
     test_client: TestClient, admin_user_token: dict
 ):
     response = test_client.get(
-        "/v1/devices/nope/collections/properties", headers=admin_user_token
+        "/v1/facilities/nope/collections/properties", headers=admin_user_token
     )
     assert response.status_code == 404
 
 
-def test_list_collections_by_shot_id_prefix(
+def test_list_collections_by_experiment_id_prefix(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _make_device(session)
-    _make_shot(session, "30420")
-    _make_shot(session, "30520")
-    _make_collection(session, "on_30420", device="DEV", shot_id="30420")
-    _make_collection(session, "on_30520", device="DEV", shot_id="30520")
-    _make_collection(session, "device_level", device="DEV")
+    _make_facility(session)
+    _make_experiment(session, "30420")
+    _make_experiment(session, "30520")
+    _make_collection(session, "on_30420", facility="DEV", experiment_id="30420")
+    _make_collection(session, "on_30520", facility="DEV", experiment_id="30520")
+    _make_collection(session, "facility_level", facility="DEV")
 
     response = test_client.get(
-        "/v1/collections?shot_id_prefix=304", headers=admin_user_token
+        "/v1/collections?experiment_id_prefix=304", headers=admin_user_token
     )
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["on_30420"]
 
     response = test_client.get(
-        "/v1/devices/DEV/collections?shot_id_prefix=305", headers=admin_user_token
+        "/v1/facilities/DEV/collections?experiment_id_prefix=305",
+        headers=admin_user_token,
     )
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["on_30520"]
 
     response = test_client.get(
-        "/v1/devices/DEV/collections/properties?shot_id_prefix=305",
+        "/v1/facilities/DEV/collections/properties?experiment_id_prefix=305",
         headers=admin_user_token,
     )
     assert response.status_code == 200
@@ -534,7 +562,7 @@ def test_list_collections_by_shot_id_prefix(
 def test_collection_read_includes_a_summary_of_its_run(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _make_device(session)
+    _make_facility(session)
     jintrac = SourceService(session).create(
         SourceCreate(name="jintrac", kind=SourceKind.SOFTWARE), user=admin_user
     )
@@ -548,16 +576,16 @@ def test_collection_read_includes_a_summary_of_its_run(
         user=admin_user,
     )
     bundle = _make_collection(
-        session, "jintrac-run", device="DEV", activity_id=activity.id
+        session, "jintrac-run", facility="DEV", activity_id=activity.id
     )
     output = DatasetService(session).create(
         DatasetCreate(
-            name="core_profiles", level=2, device_name="DEV", activity_id=activity.id
+            name="core_profiles", level=2, facility_name="DEV", activity_id=activity.id
         ),
         user=admin_user,
     )
     assert output.id is not None
-    curated = _make_collection(session, "curated", device="DEV")
+    curated = _make_collection(session, "curated", facility="DEV")
     collections = CollectionService(session)
     collections.add_dataset(bundle, output.id, admin_user)
     collections.add_child_collection(curated, bundle, admin_user)
@@ -568,7 +596,9 @@ def test_collection_read_includes_a_summary_of_its_run(
         "started_at": "2026-10-03T09:12:00Z",
     }
 
-    response = test_client.get("/v1/devices/DEV/collections", headers=admin_user_token)
+    response = test_client.get(
+        "/v1/facilities/DEV/collections", headers=admin_user_token
+    )
     assert response.status_code == 200
     by_name = {c["name"]: c for c in response.json()}
     assert by_name["jintrac-run"]["activity"] == summary
@@ -577,59 +607,62 @@ def test_collection_read_includes_a_summary_of_its_run(
     assert by_name["curated"]["child_collections"][0]["activity"] == summary
 
 
-def test_find_device_collection_by_name(
+def test_find_facility_collection_by_name(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """A device's listing finds collections by name at both levels, and
-    ``scope=device`` keeps the one attached to the device as a whole."""
-    _make_device(session)
-    _make_shot(session)
-    device_level = _make_collection(session, "cfg", device="DEV")
-    shot_level = _make_collection(session, "cfg", device="DEV", shot_id="s1")
-    _make_collection(session, "other", device="DEV")
+    """A facility's listing finds collections by name at both levels, and
+    ``scope=facility`` keeps the one attached to the facility as a whole."""
+    _make_facility(session)
+    _make_experiment(session)
+    facility_level = _make_collection(session, "cfg", facility="DEV")
+    experiment_level = _make_collection(
+        session, "cfg", facility="DEV", experiment_id="s1"
+    )
+    _make_collection(session, "other", facility="DEV")
 
     both = test_client.get(
-        "/v1/devices/DEV/collections?name=cfg", headers=admin_user_token
+        "/v1/facilities/DEV/collections?name=cfg", headers=admin_user_token
     )
-    device_only = test_client.get(
-        "/v1/devices/DEV/collections?scope=device&name=cfg", headers=admin_user_token
+    facility_only = test_client.get(
+        "/v1/facilities/DEV/collections?scope=facility&name=cfg",
+        headers=admin_user_token,
     )
 
-    assert [c["id"] for c in both.json()] == [device_level, shot_level]
-    assert [c["id"] for c in device_only.json()] == [device_level]
+    assert [c["id"] for c in both.json()] == [facility_level, experiment_level]
+    assert [c["id"] for c in facility_only.json()] == [facility_level]
 
 
-def test_create_shot_collection(
+def test_create_experiment_collection(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """POST /devices/{device}/shots/{shot}/collections creates a shot-scoped Collection."""
-    _make_device(session)
-    _make_shot(session)
+    """POST /facilities/{facility}/experiments/{experiment}/collections creates an experiment-scoped Collection."""
+    _make_facility(session)
+    _make_experiment(session)
 
     response = test_client.post(
-        "/v1/devices/DEV/shots/s1/collections",
+        "/v1/facilities/DEV/experiments/s1/collections",
         headers=admin_user_token,
         json={"name": "jintrac-outputs", "title": "JINTRAC outputs"},
     )
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "jintrac-outputs"
-    assert data["device_name"] == "dev"
-    assert data["shot_id"] == "s1"
+    assert data["facility_name"] == "dev"
+    assert data["experiment_id"] == "s1"
 
 
-def test_read_shot_collections(
+def test_read_experiment_collections(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """GET /devices/{device}/shots/{shot}/collections filters by shot."""
-    _make_device(session)
-    _make_shot(session, "s1")
-    _make_shot(session, "s2")
-    _make_collection(session, "col-s1", device="DEV", shot_id="s1")
-    _make_collection(session, "col-s2", device="DEV", shot_id="s2")
+    """GET /facilities/{facility}/experiments/{experiment}/collections filters by experiment."""
+    _make_facility(session)
+    _make_experiment(session, "s1")
+    _make_experiment(session, "s2")
+    _make_collection(session, "col-s1", facility="DEV", experiment_id="s1")
+    _make_collection(session, "col-s2", facility="DEV", experiment_id="s2")
 
     response = test_client.get(
-        "/v1/devices/DEV/shots/s1/collections", headers=admin_user_token
+        "/v1/facilities/DEV/experiments/s1/collections", headers=admin_user_token
     )
     assert response.status_code == 200
     names = [c["name"] for c in response.json()]
@@ -637,17 +670,18 @@ def test_read_shot_collections(
     assert "col-s2" not in names
 
 
-def test_find_shot_collection_by_name(
+def test_find_experiment_collection_by_name(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """A shot's listing finds its collection by name."""
-    _make_device(session)
-    _make_shot(session)
-    _make_collection(session, "run-out", device="DEV", shot_id="s1")
-    _make_collection(session, "run-in", device="DEV", shot_id="s1")
+    """An experiment's listing finds its collection by name."""
+    _make_facility(session)
+    _make_experiment(session)
+    _make_collection(session, "run-out", facility="DEV", experiment_id="s1")
+    _make_collection(session, "run-in", facility="DEV", experiment_id="s1")
 
     response = test_client.get(
-        "/v1/devices/DEV/shots/s1/collections?name=run-out", headers=admin_user_token
+        "/v1/facilities/DEV/experiments/s1/collections?name=run-out",
+        headers=admin_user_token,
     )
     assert response.status_code == 200
     assert [c["name"] for c in response.json()] == ["run-out"]
@@ -688,9 +722,9 @@ def test_add_and_remove_dataset_membership(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
     """POST /collections/{id}/datasets/{ds_id} adds a member; DELETE removes it."""
-    _make_device(session)
-    _make_shot(session)
-    ds_id = _make_dataset(session, name="profiles", device="DEV", shot_id="s1")
+    _make_facility(session)
+    _make_experiment(session)
+    ds_id = _make_dataset(session, name="profiles", facility="DEV", experiment_id="s1")
     col_id = _make_collection(session, "run")
 
     # Add
@@ -722,8 +756,8 @@ def test_add_dataset_duplicate_returns_409(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
     """Adding the same Dataset twice returns 409 Conflict."""
-    _make_device(session)
-    ds_id = _make_dataset(session, device="DEV")
+    _make_facility(session)
+    ds_id = _make_dataset(session, facility="DEV")
     col_id = _make_collection(session, "run")
 
     test_client.post(
@@ -890,8 +924,8 @@ def test_collection_listing_jsonld_holds_each_collections_node_in_order(
 ):
     """A listing in JSON-LD is one document whose ``@graph`` holds the node each
     collection's own read gives, in listing order."""
-    _make_device(session)
-    _make_shot(session)
+    _make_facility(session)
+    _make_experiment(session)
     ds_id = _make_dataset(session, "member-ds", "DEV", "s1")
     efit = SourceService(session).create(
         SourceCreate(name="efit", kind=SourceKind.SOFTWARE), user=admin_user
@@ -937,8 +971,8 @@ def test_collection_jsonld_members_as_prov_had_member(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
     """Member datasets are linked as prov:hadMember on the prov:Collection."""
-    _make_device(session, "DEV")
-    _make_shot(session, "s1", "DEV")
+    _make_facility(session, "DEV")
+    _make_experiment(session, "s1", "DEV")
     ds_id = _make_dataset(session, "member-ds", "DEV", "s1")
     col_id = _make_collection(session, "prov-col")
     CollectionService(session).add_dataset(col_id, ds_id, user=admin_user)
@@ -1047,8 +1081,8 @@ def test_collection_include_storage_options(
     test_client: TestClient, session: Session, admin_user_token: dict, mocker
 ):
     """include_storage_options=true enriches inline datasets on any Collection endpoint."""
-    _make_device(session, "CRED")
-    _make_shot(session, "s99", "CRED")
+    _make_facility(session, "CRED")
+    _make_experiment(session, "s99", "CRED")
     ds_id = _make_dataset(session, "cred-ds", "CRED", "s99")
     col_id = _make_collection(session, "cred-col", "CRED", "s99")
     CollectionService(session).add_dataset(col_id, ds_id, user=admin_user)
@@ -1086,7 +1120,7 @@ def test_collection_include_storage_options(
 def test_collection_jsonld_carries_scientific_metadata(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    """An Activity's bundle's claims project the same way a Shot's or a Dataset's do."""
+    """An Activity's bundle's claims project the same way an Experiment's or a Dataset's do."""
     collection = CollectionService(session).create(
         CollectionCreate(
             name="ld-sci-col",
@@ -1115,8 +1149,8 @@ def _public_collection_with_members(
     session: Session,
 ) -> tuple[int, list[int], list[int]]:
     """A public collection holding three public datasets and three child collections."""
-    DeviceService(session).create(
-        DeviceCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="DEV", type="Tokamak", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
     service = CollectionService(session)
@@ -1228,7 +1262,7 @@ def test_listing_records_restricted_members_it_inlines(
         DatasetCreate(
             name="thomson",
             url="s3://bucket/thomson",
-            device_name="DEV",
+            facility_name="DEV",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,
@@ -1256,7 +1290,7 @@ def test_collection_members_listed_only_where_readable(
         DatasetCreate(
             name="team-notes",
             url="s3://bucket/team-notes",
-            device_name="DEV",
+            facility_name="DEV",
             access_level=AccessLevel.RESTRICTED,
             read_roles=["dev_team"],
         ),
@@ -1292,23 +1326,25 @@ def test_collection_members_listed_only_where_readable(
     assert not any(m.endswith(f"/collections/{team_col.id}") for m in members)
 
 
-def _mast_shots(session: Session) -> None:
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Spherical", access_level=AccessLevel.PUBLIC),
+def _mast_experiments(session: Session) -> None:
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Spherical", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(id="30420", device_name="MAST"), user=admin_user
+    ExperimentService(session).create(
+        ExperimentCreate(id="30420", facility_name="MAST"), user=admin_user
     )
     session.commit()
 
 
-def _register(client: TestClient, token: dict, name: str, shot_id="30421", **body):
+def _register(
+    client: TestClient, token: dict, name: str, experiment_id="30421", **body
+):
     return client.post(
-        f"/v1/devices/mast/shots/{shot_id}/collections",
+        f"/v1/facilities/mast/experiments/{experiment_id}/collections",
         headers=token,
         json={"name": name, "access_level": "public", **body},
     )
@@ -1316,7 +1352,7 @@ def _register(client: TestClient, token: dict, name: str, shot_id="30421", **bod
 
 def _listed(client: TestClient, token: dict, query: str = "") -> list[int]:
     response = client.get(
-        f"/v1/devices/mast/shots/30421/collections{query}", headers=token
+        f"/v1/facilities/mast/experiments/30421/collections{query}", headers=token
     )
     return [c["id"] for c in response.json()]
 
@@ -1324,7 +1360,7 @@ def _listed(client: TestClient, token: dict, query: str = "") -> list[int]:
 def test_a_collection_replaces_an_earlier_pass(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1").json()
 
     new = _register(test_client, admin_user_token, "chain-pass-2", replaces=[old["id"]])
@@ -1341,15 +1377,15 @@ def test_a_collection_replaces_an_earlier_pass(
 def test_listings_leave_out_replaced_collections(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1").json()
     new = _register(
         test_client, admin_user_token, "chain-pass-2", replaces=[old["id"]]
     ).json()
 
     everywhere = test_client.get("/v1/collections", headers=admin_user_token).json()
-    on_device = test_client.get(
-        "/v1/devices/mast/collections", headers=admin_user_token
+    on_facility = test_client.get(
+        "/v1/facilities/mast/collections", headers=admin_user_token
     ).json()
     summary = test_client.get(
         "/v1/collections/properties", headers=admin_user_token
@@ -1357,7 +1393,7 @@ def test_listings_leave_out_replaced_collections(
 
     assert _listed(test_client, admin_user_token) == [new["id"]]
     assert [c["id"] for c in everywhere] == [new["id"]]
-    assert [c["id"] for c in on_device] == [new["id"]]
+    assert [c["id"] for c in on_facility] == [new["id"]]
     assert summary["total"] == 1
     assert _listed(test_client, admin_user_token, "?include_replaced=true") == [
         old["id"],
@@ -1368,7 +1404,7 @@ def test_listings_leave_out_replaced_collections(
 def test_a_replacement_is_filed_in_the_same_place(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1", "30420").json()
 
     response = _register(
@@ -1382,7 +1418,7 @@ def test_a_replacement_is_filed_in_the_same_place(
 def test_replacing_a_missing_collection_is_not_found(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     response = _register(
         test_client, admin_user_token, "chain-pass-2", replaces=[999999]
     )
@@ -1393,9 +1429,9 @@ def test_replacing_a_missing_collection_is_not_found(
 def test_a_new_pass_is_created_with_its_datasets(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
-    efm = _make_dataset(session, "efm", device="MAST", shot_id="30421")
-    amc = _make_dataset(session, "amc", device="MAST", shot_id="30421")
+    _mast_experiments(session)
+    efm = _make_dataset(session, "efm", facility="MAST", experiment_id="30421")
+    amc = _make_dataset(session, "amc", facility="MAST", experiment_id="30421")
     old = _register(test_client, admin_user_token, "analysed-pass0").json()
 
     response = _register(
@@ -1415,8 +1451,8 @@ def test_a_new_pass_is_created_with_its_datasets(
 def test_a_missing_dataset_saves_no_collection(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
-    efm = _make_dataset(session, "efm", device="MAST", shot_id="30421")
+    _mast_experiments(session)
+    efm = _make_dataset(session, "efm", facility="MAST", experiment_id="30421")
 
     response = _register(
         test_client, admin_user_token, "analysed-pass0", datasets=[efm, 999999]
@@ -1430,8 +1466,8 @@ def test_a_missing_dataset_saves_no_collection(
 def test_a_dataset_listed_twice_is_added_once(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
-    efm = _make_dataset(session, "efm", device="MAST", shot_id="30421")
+    _mast_experiments(session)
+    efm = _make_dataset(session, "efm", facility="MAST", experiment_id="30421")
 
     response = _register(
         test_client, admin_user_token, "analysed-pass0", datasets=[efm, efm]
@@ -1444,7 +1480,7 @@ def test_a_dataset_listed_twice_is_added_once(
 def test_a_collection_cannot_replace_itself(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     collection = _register(test_client, admin_user_token, "chain-pass-1").json()
 
     response = test_client.patch(
@@ -1459,7 +1495,7 @@ def test_a_collection_cannot_replace_itself(
 def test_a_collection_cannot_replace_one_that_already_replaces_it(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     first = _register(test_client, admin_user_token, "chain-pass-1").json()
     second = _register(
         test_client, admin_user_token, "chain-pass-2", replaces=[first["id"]]
@@ -1478,7 +1514,7 @@ def test_a_collection_cannot_replace_one_that_already_replaces_it(
 def test_an_update_sets_and_clears_the_replacements(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1").json()
     new = _register(test_client, admin_user_token, "chain-pass-2").json()
 
@@ -1503,7 +1539,7 @@ def test_an_update_sets_and_clears_the_replacements(
 def test_deleting_the_replaced_collection_clears_the_link(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1").json()
     new = _register(
         test_client, admin_user_token, "chain-pass-2", replaces=[old["id"]]
@@ -1524,8 +1560,8 @@ def _public_with_restricted_replacement(session: Session) -> tuple[int, int]:
     old = collections.create(
         CollectionCreate(
             name="chain-pass-1",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             access_level=AccessLevel.PUBLIC,
         ),
         admin_user,
@@ -1534,8 +1570,8 @@ def _public_with_restricted_replacement(session: Session) -> tuple[int, int]:
     new = collections.create(
         CollectionCreate(
             name="chain-pass-2",
-            device_name="MAST",
-            shot_id="30421",
+            facility_name="MAST",
+            experiment_id="30421",
             access_level=AccessLevel.RESTRICTED,
             replaces=[old.id],
         ),
@@ -1549,7 +1585,7 @@ def _public_with_restricted_replacement(session: Session) -> tuple[int, int]:
 def test_a_replacement_the_reader_cannot_read_is_not_named(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old, _ = _public_with_restricted_replacement(session)
 
     as_reader = test_client.get(f"/v1/collections/{old}", headers=non_admin_user_token)
@@ -1561,11 +1597,11 @@ def test_a_replacement_the_reader_cannot_read_is_not_named(
 def test_a_reader_who_cannot_read_the_replacement_lists_the_original(
     test_client: TestClient, session: Session, non_admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old, new = _public_with_restricted_replacement(session)
 
-    as_admin = CollectionService(session).get_collections_for_shot(
-        "30421", device_name="MAST", user=admin_user
+    as_admin = CollectionService(session).get_collections_for_experiment(
+        "30421", facility_name="MAST", user=admin_user
     )
 
     assert _listed(test_client, non_admin_user_token) == [old]
@@ -1575,7 +1611,7 @@ def test_a_reader_who_cannot_read_the_replacement_lists_the_original(
 def test_replacements_link_each_other_in_jsonld(
     test_client: TestClient, session: Session, admin_user_token: dict
 ):
-    _mast_shots(session)
+    _mast_experiments(session)
     old = _register(test_client, admin_user_token, "chain-pass-1").json()
     new = _register(
         test_client, admin_user_token, "chain-pass-2", replaces=[old["id"]]

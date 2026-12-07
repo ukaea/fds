@@ -7,12 +7,12 @@ from fds.core.config import AzureStorageProvider, S3StorageProvider
 from fds.core.storage.azure_provider import AzureCredentialProvider
 from fds.core.storage.s3_provider import S3CredentialProvider
 from fds.models.dataset import Dataset
-from fds.models.device import Device
 from fds.models.distribution import Distribution
+from fds.models.experiment import Experiment
+from fds.models.facility import Facility
 from fds.models.file_access import AzureCredentials, CredentialRequest, S3Credentials
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import Shot
 from fds.models.storage_options import (
     FsspecS3StorageOptions,
     IcechunkS3StorageOptions,
@@ -72,7 +72,7 @@ def test_access_read_role_not_held(access_service):
         level=1,
         access_level=AccessLevel.RESTRICTED,
         read_roles=["special:top-secret"],
-        device_name="mast",
+        facility_name="mast",
     )
 
     assert access_service._check_download_permission(user, dataset) is False
@@ -85,7 +85,7 @@ def test_access_any_one_read_role(access_service):
         level=1,
         access_level=AccessLevel.RESTRICTED,
         read_roles=["mast-read", "jet-collab"],
-        device_name="mast",
+        facility_name="mast",
     )
 
     assert access_service._check_download_permission(user, dataset) is True
@@ -99,7 +99,7 @@ def test_access_write_role_reads_too(access_service):
         access_level=AccessLevel.EMBARGOED,
         read_roles=["mast-read"],
         write_roles=["mast-write"],
-        device_name="mast",
+        facility_name="mast",
     )
 
     assert access_service._check_download_permission(user, dataset) is True
@@ -112,7 +112,7 @@ def test_access_global_admin_passes_read_roles(access_service):
         level=1,
         access_level=AccessLevel.RESTRICTED,
         read_roles=["special:top-secret"],
-        device_name="mast",
+        facility_name="mast",
     )
 
     assert access_service._check_download_permission(user, dataset) is True
@@ -125,8 +125,8 @@ def test_access_empty_read_roles_lets_in_anyone_signed_in(access_service):
         level=1,
         access_level=AccessLevel.RESTRICTED,
         read_roles=[],
-        device_name="mast",
-        shot_id="123",
+        facility_name="mast",
+        experiment_id="123",
     )
 
     assert access_service._check_download_permission(user, dataset) is True
@@ -138,8 +138,8 @@ def test_access_no_lists_lets_in_only_fds_admin(access_service):
         name="unlisted",
         level=1,
         access_level=AccessLevel.RESTRICTED,
-        device_name="mast",
-        shot_id="123",
+        facility_name="mast",
+        experiment_id="123",
     )
 
     assert access_service._check_download_permission(user, dataset) is False
@@ -276,30 +276,32 @@ def test_s3_provider_policy_wildcard_url():
 def test_generate_session_credentials_integration(session, admin_user, mocker):
     """
     Integration test using in-memory DB to verify:
-    1. Query filtering works (shot_id matching).
+    1. Query filtering works (experiment_id matching).
     2. Manifest generation works.
     """
     # 1. Setup Data
     # 1. Setup Data
-    device = Device(name="test-device", type="tokamak")
-    session.add(device)
+    facility = Facility(name="test-facility", type="tokamak")
+    session.add(facility)
     session.commit()
-    session.refresh(device)
+    session.refresh(facility)
 
-    # Identify Shot ID
-    shot_id = "12345"
-    # Create Shot (AccessLevel.PUBLIC for simplicity)
-    shot = Shot(id=shot_id, device_name=device.name, access_level=AccessLevel.PUBLIC)
-    session.add(shot)
+    # Identify Experiment ID
+    experiment_id = "12345"
+    # Create Experiment (AccessLevel.PUBLIC for simplicity)
+    experiment = Experiment(
+        id=experiment_id, facility_name=facility.name, access_level=AccessLevel.PUBLIC
+    )
+    session.add(experiment)
     session.commit()
 
-    # Create 5 Datasets for this shot
+    # Create 5 Datasets for this experiment
     for i in range(5):
         ds = Dataset(
             name=f"signal_{i:02d}",
             level=1,
-            shot_id=shot_id,
-            device_name=device.name,
+            experiment_id=experiment_id,
+            facility_name=facility.name,
             access_level=AccessLevel.PUBLIC,
         )
         session.add(ds)
@@ -308,23 +310,25 @@ def test_generate_session_credentials_integration(session, admin_user, mocker):
         session.add(
             Distribution(
                 dataset_id=ds.id,
-                url=f"s3://fds-data/shots/{shot_id}/signals/signal_{i:02d}",
+                url=f"s3://fds-data/shots/{experiment_id}/signals/signal_{i:02d}",
                 media_type="application/x-zarr",
                 default_distribution=True,
             )
         )
 
-    # Create 1 Dataset for a DIFFERENT shot (noise)
-    other_shot_id = "999"
-    other_shot = Shot(
-        id=other_shot_id, device_name=device.name, access_level=AccessLevel.PUBLIC
+    # Create 1 Dataset for a DIFFERENT experiment (noise)
+    other_experiment_id = "999"
+    other_experiment = Experiment(
+        id=other_experiment_id,
+        facility_name=facility.name,
+        access_level=AccessLevel.PUBLIC,
     )
-    session.add(other_shot)
+    session.add(other_experiment)
     ds_noise = Dataset(
         name="noise",
         level=1,
-        shot_id=other_shot_id,
-        device_name=device.name,
+        experiment_id=other_experiment_id,
+        facility_name=facility.name,
         access_level=AccessLevel.PUBLIC,
     )
     session.add(ds_noise)
@@ -346,7 +350,7 @@ def test_generate_session_credentials_integration(session, admin_user, mocker):
 
     # 2. Setup Service
     service = FileAccessService(session=session)
-    request = CredentialRequest(shot_id=shot_id)
+    request = CredentialRequest(experiment_id=experiment_id)
 
     # 3. Mock Provider to avoid calling AWS STS
     # We patch at the module level where FileAccessService imports it
@@ -373,7 +377,7 @@ def test_generate_session_credentials_integration(session, admin_user, mocker):
     # 5. Assertions
     # Should have found 5 datasets
     assert len(manifest.resource_map) == 5, (
-        "Should return 5 datasets matching shot_id 12345"
+        "Should return 5 datasets matching experiment_id 12345"
     )
 
     # Should NOT include the noise dataset

@@ -73,7 +73,7 @@ function countText(count: number, noun: string): string {
  * A value to select, with how many records carry it on hover or focus.
  *
  * The count is for the whole scope, not the current selection: it says what
- * the value describes, and the shot count above the list already says what
+ * the value describes, and the experiment count above the list already says what
  * the selection returns. A value the other picks rule out is disabled and says
  * so instead.
  */
@@ -244,7 +244,7 @@ function TriState({
 /**
  * A vocabulary too large to list expands in place: search, then pick.
  *
- * Searched on the server. A device's `objective` runs to hundreds of values
+ * Searched on the server. A facility's `objective` runs to hundreds of values
  * several hundred characters long, so shipping all of them to filter in the
  * browser would waste exactly the bandwidth the enumeration cap saves.
  */
@@ -685,7 +685,7 @@ export function PropertyFilter({
   ranges?: Record<string, { min?: number; max?: number }>;
   onRangesChange?: (ranges: Record<string, { min?: number; max?: number }>) => void;
   valuesUrl?: (name: string, query: string) => string;
-  // What the counts count, in the singular: "shot" reads "3514 shots".
+  // What the counts count, in the singular: "experiment" reads "3514 experiments".
   noun?: string;
   // Called with the selection a click on the option under the pointer would
   // make, so the caller can fetch that selection's results ahead of the click.

@@ -162,20 +162,20 @@ def test_get_sources_by_name(session: Session, admin_user: AuthenticatedUser):
     assert service.get_readable(admin_user, name="NonExistent") == []
 
 
-def test_create_source_as_device_writer(
+def test_create_source_as_facility_writer(
     session: Session, admin_user: AuthenticatedUser, mast_writer: AuthenticatedUser
 ):
-    from fds.models.device import DeviceCreate
-    from fds.services.device_service import DeviceService
+    from fds.models.facility import FacilityCreate
+    from fds.services.facility_service import FacilityService
 
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Test", write_roles=["mast-write"]),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Test", write_roles=["mast-write"]),
         user=admin_user,
     )
 
     service = SourceService(session)
     source = service.create(
-        SourceCreate(name="MastSource", device_name="MAST", kind=SourceKind.SOFTWARE),
+        SourceCreate(name="MastSource", facility_name="MAST", kind=SourceKind.SOFTWARE),
         user=mast_writer,
     )
     assert source.id is not None
@@ -185,37 +185,39 @@ def test_create_source_as_device_writer(
 def test_create_source_unauthorized(
     session: Session, admin_user: AuthenticatedUser, mast_writer: AuthenticatedUser
 ):
-    from fds.models.device import DeviceCreate
-    from fds.services.device_service import DeviceService
+    from fds.models.facility import FacilityCreate
     from fds.services.exceptions import ForbiddenError
+    from fds.services.facility_service import FacilityService
 
-    DeviceService(session).create(
-        DeviceCreate(name="JET", type="Test"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="JET", type="Test"), user=admin_user
     )
 
     service = SourceService(session)
     with pytest.raises(ForbiddenError):
         service.create(
-            SourceCreate(name="JetSource", device_name="JET", kind=SourceKind.SOFTWARE),
+            SourceCreate(
+                name="JetSource", facility_name="JET", kind=SourceKind.SOFTWARE
+            ),
             user=mast_writer,
         )
 
 
-def test_update_source_as_device_writer(
+def test_update_source_as_facility_writer(
     session: Session, admin_user: AuthenticatedUser, mast_writer: AuthenticatedUser
 ):
-    from fds.models.device import DeviceCreate
-    from fds.services.device_service import DeviceService
+    from fds.models.facility import FacilityCreate
+    from fds.services.facility_service import FacilityService
 
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Test", write_roles=["mast-write"]),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Test", write_roles=["mast-write"]),
         user=admin_user,
     )
 
     service = SourceService(session)
     source = service.create(
         SourceCreate(
-            name="MastSourceForUpdate", device_name="MAST", kind=SourceKind.SOFTWARE
+            name="MastSourceForUpdate", facility_name="MAST", kind=SourceKind.SOFTWARE
         ),
         user=admin_user,
     )
@@ -229,21 +231,21 @@ def test_update_source_as_device_writer(
     assert updated.name == "UpdatedMastSource"
 
 
-def test_delete_source_as_device_writer(
+def test_delete_source_as_facility_writer(
     session: Session, admin_user: AuthenticatedUser, mast_writer: AuthenticatedUser
 ):
-    from fds.models.device import DeviceCreate
-    from fds.services.device_service import DeviceService
+    from fds.models.facility import FacilityCreate
+    from fds.services.facility_service import FacilityService
 
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Test", write_roles=["mast-write"]),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Test", write_roles=["mast-write"]),
         user=admin_user,
     )
 
     service = SourceService(session)
     source = service.create(
         SourceCreate(
-            name="MastSourceForDelete", device_name="MAST", kind=SourceKind.SOFTWARE
+            name="MastSourceForDelete", facility_name="MAST", kind=SourceKind.SOFTWARE
         ),
         user=admin_user,
     )

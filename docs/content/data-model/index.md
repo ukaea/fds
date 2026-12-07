@@ -8,16 +8,16 @@ FDS organises fusion data into a three-level hierarchy, with **Collections** as 
 Global
 ├── Dataset
 ├── Collection: (Dataset, Dataset, …)
-└── Device  (e.g. MAST, MAST-Upgrade, JET)
+└── Facility  (e.g. MAST, JET, a test rig)
     ├── Dataset
     ├── Collection: (Dataset, Dataset, …)
-    └── Shot  (a single plasma discharge)
+    └── Experiment  (e.g. a MAST shot, a JET pulse, a rig test)
         ├── Dataset
         └── Collection: (Dataset, Dataset, …)
                       └── Collection: (Dataset, Dataset, …)
 ```
 
-Datasets and Collections can exist at any scope level: Global, Device, or Shot. A Collection can contain other Collections as well as Datasets.
+Datasets and Collections can exist at any scope level: Global, Facility, or Experiment. A Collection can contain other Collections as well as Datasets.
 
 ## Dates and times
 
@@ -29,7 +29,7 @@ hour out during summer time. Include the offset, or convert to UTC first.
 
 ### When FDS listed a record
 
-Every Device, Shot, Dataset and Collection also carries two fields that FDS
+Every Facility, Experiment, Dataset and Collection also carries two fields that FDS
 sets itself:
 
 | Field | Description |
@@ -37,14 +37,14 @@ sets itself:
 | `created_at` | When FDS listed the record |
 | `updated_at` | When FDS last changed the record |
 
-They describe FDS's entry, not the thing it describes. Shot 28352 was fired in
-2012 and listed in 2026, so its `shot_at` is in 2012 and its `created_at` in
+They describe FDS's entry, not the thing it describes. Experiment 28352 ran in
+2012 and listed in 2026, so its `started_at` is in 2012 and its `created_at` in
 2026. In JSON-LD they appear on the [catalogue record](../dcat-jsonld.md#the-resource-and-fdss-record-of-it),
 not on the resource.
 
 ## Scientific metadata
 
-The `scientific_metadata` field on Shot, Dataset and Collection holds a structured list of experimental conditions. Each entry is a `{name, value, unit, description}` property:
+The `scientific_metadata` field on Experiment, Dataset and Collection holds a structured list of experimental conditions. Each entry is a `{name, value, unit, description}` property:
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -87,9 +87,9 @@ A property may carry an optional `extent`: a 1D range on one named axis of the d
 ]
 ```
 
-`start`/`end` are coordinates on the named axis, in that axis's own frame, so a consumer overlays them directly on the axis it plots the signal against. Time is not privileged: aligning a shot-level `time` extent to a particular diagnostic's axis is the consumer's job and is not guaranteed, since processing may put that diagnostic on a different base. A Shot can declare `t0_at`, the wall-clock instant of its relative `t=0`, so a provider can communicate the offset from `shot_at`; FDS stores it but never uses it to convert event times or to assume two datasets share a time base.
+`start`/`end` are coordinates on the named axis, in that axis's own frame, so a consumer overlays them directly on the axis it plots the signal against. Time is not privileged: aligning an experiment-level `time` extent to a particular diagnostic's axis is the consumer's job and is not guaranteed, since processing may put that diagnostic on a different base. An Experiment can declare `t0_at`, the wall-clock instant of its relative `t=0`, so a provider can communicate the offset from `started_at`; FDS stores it but never uses it to convert event times or to assume two datasets share a time base.
 
-Only 1D localisation can be stored in the metadata. Multi-dimensional regions (a mask, a 2D shape) and dense series (every ELM in a shot) are referenced as [annotation datasets](reference-datasets.md#annotation-datasets).
+Only 1D localisation can be stored in the metadata. Multi-dimensional regions (a mask, a 2D shape) and dense series (every ELM in an experiment) are referenced as [annotation datasets](reference-datasets.md#annotation-datasets).
 
 A `time` extent projects to a [W3C Time](https://www.w3.org/TR/owl-time/) `time:Interval` in JSON-LD; an extent on any other axis projects to a numeric range.
 
@@ -124,11 +124,11 @@ A group's `extent` covers everything inside it, and the properties inside a grou
 
 A property inside a group is named by its **path**: the names from the outermost group down, joined by `.`, as `nbi.beam.power` or `elm.frequency`. Names cannot contain `.`, or `:`, which separates a path from a value in a filter.
 
-In JSON-LD a group is a `schema:PropertyValue` whose `schema:value` holds the properties inside it. See [Shot as `dcat:Catalog`](../dcat-jsonld.md#shot-as-dcatcatalog).
+In JSON-LD a group is a `schema:PropertyValue` whose `schema:value` holds the properties inside it. See [Experiment as `dcat:Catalog`](../dcat-jsonld.md#experiment-as-dcatcatalog).
 
 ### Finding annotated records
 
-Shot, Dataset and Collection list endpoints accept a `property` parameter that filters on `scientific_metadata`, in one of two forms:
+Experiment, Dataset and Collection list endpoints accept a `property` parameter that filters on `scientific_metadata`, in one of two forms:
 
 | Form | Meaning | Example |
 | --- | --- | --- |
@@ -136,36 +136,36 @@ Shot, Dataset and Collection list endpoints accept a `property` parameter that f
 | `name:value` | The property is present with this value | `?property=confinement_mode:H-mode` |
 
 ```text
-GET /v1/devices/mast/shots?property=disruption
-GET /v1/devices/mast/shots?property=confinement_mode:H-mode
+GET /v1/facilities/mast/experiments?property=disruption
+GET /v1/facilities/mast/experiments?property=confinement_mode:H-mode
 ```
 
 Repeat the parameter to give more than one. Whether that broadens or narrows the result depends on whether you repeat the same property:
 
-- **The same property with different values matches a shot with any of them.**
+- **The same property with different values matches an experiment with any of them.**
 - **Different properties must all match.**
 
 ```text
-GET /v1/devices/mast/shots?property=heating:SS Beam&property=heating:SW Beam
+GET /v1/facilities/mast/experiments?property=heating:SS Beam&property=heating:SW Beam
 ```
 
-Shots heated by either beam, because both values are `heating`.
+Experiments heated by either beam, because both values are `heating`.
 
 ```text
-GET /v1/devices/mast/shots?property=disruption&property=elm
+GET /v1/facilities/mast/experiments?property=disruption&property=elm
 ```
 
-Only shots that had both, because `disruption` and `elm` are different properties.
+Only experiments that had both, because `disruption` and `elm` are different properties.
 
-The two combine, so this asks for shots on either beam that also had a disruption:
+The two combine, so this asks for experiments on either beam that also had a disruption:
 
 ```text
-GET /v1/devices/mast/shots?property=heating:SS Beam&property=heating:SW Beam&property=disruption
+GET /v1/facilities/mast/experiments?property=heating:SS Beam&property=heating:SW Beam&property=disruption
 ```
 
 This is what ticking two values in one filter and one in another means.
 
-Requiring *several values of one property at once*, such as a shot that was in L-mode and later in H-mode, is a different question. It needs nesting that a query string cannot express.
+Requiring *several values of one property at once*, such as an experiment that was in L-mode and later in H-mode, is a different question. It needs nesting that a query string cannot express.
 
 Only the first `:` separates name from value, so a value may itself contain one (`?property=mode:n=1:tearing` looks for the value `n=1:tearing`). A trailing separator with no value is rejected: omit it to filter on presence alone.
 
@@ -174,49 +174,49 @@ Values are compared against the text you supply or its natural type, so `?proper
 Every form takes a path in place of a name, to reach a property inside a [group](#groups):
 
 ```text
-GET /v1/devices/mast/shots?property=nbi.beam.source:SW
-GET /v1/devices/mast/shots?property_min=nbi.beam.power:1.5
+GET /v1/facilities/mast/experiments?property=nbi.beam.source:SW
+GET /v1/facilities/mast/experiments?property_min=nbi.beam.power:1.5
 ```
 
 A path names one place: `?property=source:SW` does not match `nbi.beam.source`. A group's own path, such as `?property=nbi`, matches the records that carry the group. With a value it matches nothing, because a group has none.
 
-When several filters name properties in the same group, one entry of that group has to match all of them. `?property=nbi.beam.source:SW&property_min=nbi.beam.power:1.5` asks for a beam that is SW and ran at 1.5 MW or more, so a shot whose SW beam ran at 1.4 MW does not match, even though its SS beam ran at 1.6 MW. Two values of one path are alternatives: `?property=nbi.beam.source:SS&property=nbi.beam.source:SW` asks for a beam that is either. Asking for two beams at once, such as a shot on which both ran above 1.5 MW, is like asking for a shot in L-mode and later in H-mode: more than a query string can express.
+When several filters name properties in the same group, one entry of that group has to match all of them. `?property=nbi.beam.source:SW&property_min=nbi.beam.power:1.5` asks for a beam that is SW and ran at 1.5 MW or more, so an experiment whose SW beam ran at 1.4 MW does not match, even though its SS beam ran at 1.6 MW. Two values of one path are alternatives: `?property=nbi.beam.source:SS&property=nbi.beam.source:SW` asks for a beam that is either. Asking for two beams at once, such as an experiment on which both ran above 1.5 MW, is like asking for an experiment in L-mode and later in H-mode: more than a query string can express.
 
 `property_min` and `property_max` bound a numeric value:
 
 ```text
-GET /v1/devices/mast/shots?property_min=plasma_current_max:700000
-GET /v1/devices/mast/shots?property_min=plasma_current_max:700000&property_max=plasma_current_max:900000
+GET /v1/facilities/mast/experiments?property_min=plasma_current_max:700000
+GET /v1/facilities/mast/experiments?property_min=plasma_current_max:700000&property_max=plasma_current_max:900000
 ```
 
 Bounds combine with AND and with any `property` filter. A record whose value for that name is not a number is skipped rather than matched.
 
-Shot lists also accept `id_prefix`, which keeps the shots whose ID starts with it. This finds shots 30400 to 30499:
+Experiment lists also accept `id_prefix`, which keeps the experiments whose ID starts with it. This finds experiments 30400 to 30499:
 
 ```text
-GET /v1/devices/mast/shots?id_prefix=304
+GET /v1/facilities/mast/experiments?id_prefix=304
 ```
 
-Dataset and collection lists accept `shot_id_prefix` in the same way: it keeps the records on a shot whose ID starts with it, and a record on no shot never matches. With an Activity filter it finds the Activities that modelled a shot, on any device:
+Dataset and collection lists accept `experiment_id_prefix` in the same way: it keeps the records on an experiment whose ID starts with it, and a record on no experiment never matches. With an Activity filter it finds the Activities that modelled an experiment, on any facility:
 
 ```text
-GET /v1/collections?activity_type=simulation&source=jintrac&shot_id_prefix=30420
+GET /v1/collections?activity_type=simulation&source=jintrac&experiment_id_prefix=30420
 ```
 
-Dataset lists additionally accept `shot_property`, which filters on an annotation carried by the dataset's *parent shot* rather than the dataset itself. With `name` it answers questions spanning both levels in one request:
+Dataset lists additionally accept `experiment_property`, which filters on an annotation carried by the dataset's *parent experiment* rather than the dataset itself. With `name` it answers questions spanning both levels in one request:
 
 ```text
-GET /v1/devices/mastu/datasets?name=equilibrium&shot_property=elm
+GET /v1/facilities/mastu/datasets?name=equilibrium&experiment_property=elm
 ```
 
-Datasets that belong to no shot never match a `shot_property` filter. Annotation names are not validated, so a name that nothing uses returns an empty list rather than an error.
+Datasets that belong to no experiment never match an `experiment_property` filter. Annotation names are not validated, so a name that nothing uses returns an empty list rather than an error.
 
 ### Discovering what to filter on
 
-Annotation names are an open vocabulary, so a device's shots tell you what they can be filtered by:
+Annotation names are an open vocabulary, so a facility's experiments tell you what they can be filtered by:
 
 ```text
-GET /v1/devices/mast/shots/properties
+GET /v1/facilities/mast/experiments/properties
 ```
 
 ```json
@@ -230,7 +230,7 @@ GET /v1/devices/mast/shots/properties
 }
 ```
 
-Each entry gives the number of shots carrying that name, the number of distinct values it takes, and its **kind**:
+Each entry gives the number of experiments carrying that name, the number of distinct values it takes, and its **kind**:
 
 | kind | what it is | how to filter it |
 | --- | --- | --- |
@@ -245,43 +245,43 @@ A producer sets `kind` on the property to say what a value is. When they have no
 A `term`'s values appear only when there are at most `max_values` of them, 20 by default and at most 200. Above that, fetch them a page at a time:
 
 ```text
-GET /v1/devices/mast/shots/properties/objective/values?q=conditioning
+GET /v1/facilities/mast/experiments/properties/objective/values?q=conditioning
 ```
 
-That returns each matching value with the number of shots carrying it, most common first. The name in the URL is a path for a property inside a group: `/v1/devices/mast/shots/properties/nbi.beam.source/values`. `unit` appears only when every record agrees on one, and `min`/`max` are set for quantities. A property carrying an extent, or inside a group that carries one, also reports the `dimension` it is localised on, which makes it an annotation: a claim about a region of the data rather than about the shot as a whole.
+That returns each matching value with the number of experiments carrying it, most common first. The name in the URL is a path for a property inside a group: `/v1/facilities/mast/experiments/properties/nbi.beam.source/values`. `unit` appears only when every record agrees on one, and `min`/`max` are set for quantities. A property carrying an extent, or inside a group that carries one, also reports the `dimension` it is localised on, which makes it an annotation: a claim about a region of the data rather than about the experiment as a whole.
 
-`total` counts the shots you may read, and the endpoint accepts the same `property` parameter as the listing, so a filtered scope can be counted exactly:
+`total` counts the experiments you may read, and the endpoint accepts the same `property` parameter as the listing, so a filtered scope can be counted exactly:
 
 ```text
-GET /v1/devices/mast/shots/properties?property=campaign:M9
+GET /v1/facilities/mast/experiments/properties?property=campaign:M9
 ```
 
-A property is left out when every shot in scope has the same single value for it, because picking that value would not narrow anything. Add `include_constant=true` to list it anyway. A filter panel uses this to see which options are still possible once something has been picked.
+A property is left out when every experiment in scope has the same single value for it, because picking that value would not narrow anything. Add `include_constant=true` to list it anyway. A filter panel uses this to see which options are still possible once something has been picked.
 
-Values a caller is not permitted to read never appear, so two callers can see different properties over the same device.
+Values a caller is not permitted to read never appear, so two callers can see different properties over the same facility.
 
 Collection listings have the same summary. `GET /v1/collections/properties?activity_type=simulation` lists the properties the bundles of simulation runs carry, so a client can offer filters over Activities.
 
 ## URL structure
 
 ```text
-GET /v1/devices/{device}/shots/{shot_id}/datasets          # list, one shot
-GET /v1/devices/{device}/shots/{shot_id}/collections       # list, one shot
-GET /v1/devices/{device}/datasets                          # list, whole device
+GET /v1/facilities/{facility}/experiments/{experiment_id}/datasets          # list, one experiment
+GET /v1/facilities/{facility}/experiments/{experiment_id}/collections       # list, one experiment
+GET /v1/facilities/{facility}/datasets                          # list, whole facility
 GET /v1/datasets                                           # list, every dataset
 GET /v1/datasets/{id}                                      # one dataset, by ID
 ```
 
-A path names one record by its ID: `GET`, `PATCH` and `DELETE` on `/v1/datasets/{id}`, `/v1/collections/{id}` and `/v1/sources/{id}` address the same record. Every dataset, collection and source listing takes `name` to find records by name, so `GET /v1/devices/mast/shots/30421/datasets?name=equilibrium` gives the shot's equilibrium datasets. A name that matches nothing gives an empty page.
+A path names one record by its ID: `GET`, `PATCH` and `DELETE` on `/v1/datasets/{id}`, `/v1/collections/{id}` and `/v1/sources/{id}` address the same record. Every dataset, collection and source listing takes `name` to find records by name, so `GET /v1/facilities/mast/experiments/30421/datasets?name=equilibrium` gives the experiment's equilibrium datasets. A name that matches nothing gives an empty page.
 
 Datasets and Collections are siblings at each scope level. A Collection does not appear in a Dataset's path.
 
-## Example: MAST shot 30421
+## Example: MAST experiment 30421
 
 ```text
-Device: mast
-└── Shot: 30421
-    │   shot_at: 2008-11-18T14:32:00Z
+Facility: mast
+└── Experiment: 30421
+    │   started_at: 2008-11-18T14:32:00Z
     │   creator: "MAST Team"
     │   scientific_metadata:
     │     - {name: "plasma_current", value: 0.4, unit: "MA"}

@@ -3,14 +3,14 @@ from sqlmodel import Session
 
 from fds.auth.security import AuthenticatedUser
 from fds.models.available_properties import AvailableProperties, AvailableProperty
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.identity import ANONYMOUS_USER
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import Extent, MetadataKind, ScientificProperty
-from fds.models.shot import ShotCreate
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import FDSValidationError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 MAST = "MAST"
 MAST_U = "MAST-U"
@@ -27,15 +27,17 @@ def names(properties: AvailableProperties) -> set[str]:
     return {f.name for f in properties.properties}
 
 
-def seed(session: Session, user: AuthenticatedUser, device: str, shots) -> None:
-    """Create ``device`` and the given ``(shot_id, kwargs)`` shots under it."""
-    DeviceService(session).create(
-        DeviceCreate(name=device, type="Tokamak", access_level=AccessLevel.PUBLIC),
+def seed(session: Session, user: AuthenticatedUser, facility: str, experiments) -> None:
+    """Create ``facility`` and the given ``(experiment_id, kwargs)`` experiments under it."""
+    FacilityService(session).create(
+        FacilityCreate(name=facility, type="Tokamak", access_level=AccessLevel.PUBLIC),
         user,
     )
-    service = ShotService(session)
-    for shot_id, kwargs in shots:
-        service.create(ShotCreate(id=shot_id, device_name=device, **kwargs), user)
+    service = ExperimentService(session)
+    for experiment_id, kwargs in experiments:
+        service.create(
+            ExperimentCreate(id=experiment_id, facility_name=facility, **kwargs), user
+        )
 
 
 # --- Counting and enumeration -------------------------------------------------
@@ -43,7 +45,7 @@ def seed(session: Session, user: AuthenticatedUser, device: str, shots) -> None:
 
 @pytest.fixture(name="catalogue")
 def catalogue_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
-    """One device whose shots exercise every shape the aggregate has to handle."""
+    """One facility whose experiments exercise every shape the aggregate has to handle."""
     seed(
         session,
         admin_user,
@@ -83,7 +85,7 @@ def catalogue_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
                     "access_level": AccessLevel.PUBLIC,
                     "scientific_metadata": [
                         ScientificProperty(name="campaign", value="M5"),
-                        # The same name twice on one shot: one record, two values.
+                        # The same name twice on one experiment: one record, two values.
                         ScientificProperty(name="mode", value="L-mode"),
                         ScientificProperty(name="mode", value="H-mode"),
                     ],
@@ -94,22 +96,22 @@ def catalogue_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
 
 
 @pytest.mark.usefixtures("catalogue")
-def test_total_counts_every_shot_including_unannotated(session: Session) -> None:
-    properties = ShotService(session).available_properties(MAST)
+def test_total_counts_every_experiment_including_unannotated(session: Session) -> None:
+    properties = ExperimentService(session).available_properties(MAST)
     assert properties.total == 4
 
 
 @pytest.mark.usefixtures("catalogue")
-def test_records_counts_shots_not_annotation_entries(session: Session) -> None:
-    """Shot 30423 carries `mode` twice: one record, two distinct values."""
-    mode = prop(ShotService(session).available_properties(MAST), "mode")
+def test_records_counts_experiments_not_annotation_entries(session: Session) -> None:
+    """Experiment 30423 carries `mode` twice: one record, two distinct values."""
+    mode = prop(ExperimentService(session).available_properties(MAST), "mode")
     assert mode.records == 1
     assert mode.distinct == 2
 
 
 @pytest.mark.usefixtures("catalogue")
 def test_values_are_enumerated_and_sorted_under_the_cap(session: Session) -> None:
-    campaign = prop(ShotService(session).available_properties(MAST), "campaign")
+    campaign = prop(ExperimentService(session).available_properties(MAST), "campaign")
     assert campaign.records == 3
     assert campaign.distinct == 2
     assert campaign.values == ["M5", "M9"]
@@ -118,7 +120,7 @@ def test_values_are_enumerated_and_sorted_under_the_cap(session: Session) -> Non
 @pytest.mark.usefixtures("catalogue")
 def test_values_omitted_over_the_cap(session: Session) -> None:
     campaign = prop(
-        ShotService(session).available_properties(MAST, max_values=1), "campaign"
+        ExperimentService(session).available_properties(MAST, max_values=1), "campaign"
     )
     assert campaign.distinct == 2
     assert campaign.values is None
@@ -128,7 +130,7 @@ def test_values_omitted_over_the_cap(session: Session) -> None:
 def test_raising_the_cap_enumerates_a_previously_omitted_name(
     session: Session,
 ) -> None:
-    service = ShotService(session)
+    service = ExperimentService(session)
     assert (
         prop(service.available_properties(MAST, max_values=1), "current").values is None
     )
@@ -138,7 +140,7 @@ def test_raising_the_cap_enumerates_a_previously_omitted_name(
 
 @pytest.mark.usefixtures("catalogue")
 def test_max_values_zero_keeps_counts_and_drops_every_value(session: Session) -> None:
-    properties = ShotService(session).available_properties(MAST, max_values=0)
+    properties = ExperimentService(session).available_properties(MAST, max_values=0)
     assert all(f.values is None for f in properties.properties)
     assert prop(properties, "campaign").distinct == 2
 
@@ -146,15 +148,19 @@ def test_max_values_zero_keeps_counts_and_drops_every_value(session: Session) ->
 @pytest.mark.usefixtures("catalogue")
 def test_booleans_are_rendered_as_the_filter_matches_them(session: Session) -> None:
     """`flat_top` stores JSON true; the filter compares against the text 'true'."""
-    flat_top = prop(ShotService(session).available_properties(MAST), "flat_top")
+    flat_top = prop(ExperimentService(session).available_properties(MAST), "flat_top")
     assert flat_top.values == ["true"]
 
 
 @pytest.mark.usefixtures("catalogue")
 def test_unit_is_carried_through(session: Session) -> None:
-    assert prop(ShotService(session).available_properties(MAST), "current").unit == "A"
     assert (
-        prop(ShotService(session).available_properties(MAST), "campaign").unit is None
+        prop(ExperimentService(session).available_properties(MAST), "current").unit
+        == "A"
+    )
+    assert (
+        prop(ExperimentService(session).available_properties(MAST), "campaign").unit
+        is None
     )
 
 
@@ -169,7 +175,7 @@ def test_a_description_is_reported_only_when_every_record_agrees(
             ScientificProperty(
                 name="campaign",
                 value=f"M{i % 3}",
-                description="Campaign the shot ran in.",
+                description="Campaign the experiment ran in.",
             )
             for i in range(30)
         ]
@@ -178,9 +184,9 @@ def test_a_description_is_reported_only_when_every_record_agrees(
             for text in ("Beams used.", "Heating used.")
         ],
     )
-    properties = ShotService(session).available_properties(MAST)
+    properties = ExperimentService(session).available_properties(MAST)
 
-    assert prop(properties, "campaign").description == "Campaign the shot ran in."
+    assert prop(properties, "campaign").description == "Campaign the experiment ran in."
     assert prop(properties, "heating").description is None
 
 
@@ -188,10 +194,10 @@ def test_a_description_is_reported_only_when_every_record_agrees(
 def test_enumerable_names_sort_first_then_by_distinct_then_name(
     session: Session,
 ) -> None:
-    properties = ShotService(session).available_properties(MAST, max_values=2)
+    properties = ExperimentService(session).available_properties(MAST, max_values=2)
     # current has 2 distinct values but is over the cap of... no: 2 <= 2, so it
     # enumerates. Cap at 1 to push it into the presence-only group.
-    properties = ShotService(session).available_properties(MAST, max_values=1)
+    properties = ExperimentService(session).available_properties(MAST, max_values=1)
     names = [f.name for f in properties.properties]
     assert names[0] == "flat_top"  # 1 distinct, enumerable
     assert set(names[1:]) == {"campaign", "current", "mode"}
@@ -200,11 +206,11 @@ def test_enumerable_names_sort_first_then_by_distinct_then_name(
 
 @pytest.mark.usefixtures("catalogue")
 def test_property_filter_narrows_total_and_properties(session: Session) -> None:
-    properties = ShotService(session).available_properties(
+    properties = ExperimentService(session).available_properties(
         MAST, properties=["campaign:M9"]
     )
     assert properties.total == 2
-    # Within this narrowed scope `campaign` is M9 on both shots, so it no longer
+    # Within this narrowed scope `campaign` is M9 on both experiments, so it no longer
     # divides anything and is not offered. `current` still does.
     assert "campaign" not in names(properties)
     assert prop(properties, "current").distinct == 2
@@ -212,14 +218,14 @@ def test_property_filter_narrows_total_and_properties(session: Session) -> None:
 
 @pytest.mark.usefixtures("catalogue")
 def test_max_values_out_of_range_raises(session: Session) -> None:
-    service = ShotService(session)
+    service = ExperimentService(session)
     with pytest.raises(FDSValidationError):
         service.available_properties(MAST, max_values=-1)
     with pytest.raises(FDSValidationError):
         service.available_properties(MAST, max_values=10_000)
 
 
-def test_properties_are_scoped_to_one_device(
+def test_properties_are_scoped_to_one_facility(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
     common = [ScientificProperty(name="campaign", value="M9")]
@@ -256,17 +262,19 @@ def test_properties_are_scoped_to_one_device(
             )
         ],
     )
-    assert prop(ShotService(session).available_properties(MAST), "campaign").values == [
+    assert prop(
+        ExperimentService(session).available_properties(MAST), "campaign"
+    ).values == [
         "M8",
         "M9",
     ]
 
 
-def test_a_device_with_no_shots_has_no_properties(
+def test_a_facility_with_no_experiments_has_no_properties(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
     seed(session, admin_user, MAST, [])
-    properties = ShotService(session).available_properties(MAST)
+    properties = ExperimentService(session).available_properties(MAST)
     assert properties.total == 0
     assert properties.properties == []
 
@@ -280,7 +288,7 @@ def test_a_device_with_no_shots_has_no_properties(
 
 @pytest.fixture(name="mixed_access")
 def mixed_access_fixture(session: Session, admin_user: AuthenticatedUser) -> None:
-    """One public shot and one restricted shot, each with a value the other lacks."""
+    """One public experiment and one restricted experiment, each with a value the other lacks."""
     seed(
         session,
         admin_user,
@@ -320,14 +328,16 @@ def mixed_access_fixture(session: Session, admin_user: AuthenticatedUser) -> Non
 
 @pytest.mark.usefixtures("mixed_access")
 def test_restricted_values_are_absent_for_anonymous(session: Session) -> None:
-    properties = ShotService(session).available_properties(MAST, user=ANONYMOUS_USER)
+    properties = ExperimentService(session).available_properties(
+        MAST, user=ANONYMOUS_USER
+    )
 
     assert properties.total == 2
     campaign = prop(properties, "campaign")
     assert campaign.values == ["M4", "M5"]
     assert campaign.records == 2
     assert campaign.distinct == 2
-    # The restricted shot's other annotation does not even appear as a name.
+    # The restricted experiment's other annotation does not even appear as a name.
     assert "classified" not in names(properties)
 
 
@@ -335,7 +345,7 @@ def test_restricted_values_are_absent_for_anonymous(session: Session) -> None:
 def test_restricted_values_are_present_for_an_entitled_caller(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
-    properties = ShotService(session).available_properties(MAST, user=admin_user)
+    properties = ExperimentService(session).available_properties(MAST, user=admin_user)
 
     assert properties.total == 3
     assert prop(properties, "campaign").values == ["M4", "M5", "SECRET-CAMPAIGN"]
@@ -381,7 +391,7 @@ def test_read_roles_gate_values(
             ),
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     scopeless = AuthenticatedUser(id="someone", roles=())
     assert prop(
@@ -392,7 +402,7 @@ def test_read_roles_gate_values(
     ).values == ["GATED", "M4", "M5"]
 
 
-def test_every_shot_unreadable_yields_an_empty_scope(
+def test_every_experiment_unreadable_yields_an_empty_scope(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
     """The false() branch: nothing readable, no error, no leaked names."""
@@ -412,24 +422,26 @@ def test_every_shot_unreadable_yields_an_empty_scope(
             )
         ],
     )
-    properties = ShotService(session).available_properties(MAST, user=ANONYMOUS_USER)
+    properties = ExperimentService(session).available_properties(
+        MAST, user=ANONYMOUS_USER
+    )
     assert properties.total == 0
     assert properties.properties == []
 
 
 @pytest.mark.usefixtures("mixed_access")
-def test_listing_pages_only_over_readable_shots(session: Session) -> None:
+def test_listing_pages_only_over_readable_experiments(session: Session) -> None:
     """The access check is a WHERE clause, so a page is not silently short."""
-    service = ShotService(session)
-    page = service.get_multi_by_device_name(
+    service = ExperimentService(session)
+    page = service.get_multi_by_facility_name(
         MAST, user=ANONYMOUS_USER, offset=0, limit=2
     )
     assert [s.id for s in page] == ["30420", "30419"]
 
-    # Offset 2 is past the end of what anonymous may read: the restricted shot
+    # Offset 2 is past the end of what anonymous may read: the restricted experiment
     # was never in the page to begin with, rather than dropped from it.
     assert (
-        service.get_multi_by_device_name(MAST, user=ANONYMOUS_USER, offset=2, limit=2)
+        service.get_multi_by_facility_name(MAST, user=ANONYMOUS_USER, offset=2, limit=2)
         == []
     )
 
@@ -437,12 +449,12 @@ def test_listing_pages_only_over_readable_shots(session: Session) -> None:
 # --- Kinds: declared and inferred ---------------------------------------------
 
 
-def props(session: Session, user: AuthenticatedUser, entries, device: str = MAST):
-    """A device whose shots carry one property each, from ``entries``."""
+def props(session: Session, user: AuthenticatedUser, entries, facility: str = MAST):
+    """A facility whose experiments carry one property each, from ``entries``."""
     seed(
         session,
         user,
-        device,
+        facility,
         [
             (
                 str(30000 + i),
@@ -474,7 +486,7 @@ def test_a_numeric_property_with_few_repeated_values_is_a_term(
             for v in [400, 700, 1000] * 10
         ],
     )
-    prop_ = prop(ShotService(session).available_properties(MAST), "current_range")
+    prop_ = prop(ExperimentService(session).available_properties(MAST), "current_range")
 
     assert prop_.kind is MetadataKind.TERM
     assert prop_.values == ["400", "700", "1000"]
@@ -492,7 +504,9 @@ def test_a_numeric_property_with_a_value_per_record_is_a_quantity(
             for i in range(40)
         ],
     )
-    prop_ = prop(ShotService(session).available_properties(MAST), "plasma_current_max")
+    prop_ = prop(
+        ExperimentService(session).available_properties(MAST), "plasma_current_max"
+    )
 
     assert prop_.kind is MetadataKind.QUANTITY
     assert prop_.min == 500000.0
@@ -513,7 +527,7 @@ def test_near_unique_strings_are_prose_and_never_offered(
         ],
     )
     assert "postshot_comment" not in names(
-        ShotService(session).available_properties(MAST)
+        ExperimentService(session).available_properties(MAST)
     )
 
 
@@ -536,7 +550,7 @@ def test_a_repeating_vocabulary_of_long_strings_is_a_term(
         ],
     )
     assert (
-        prop(ShotService(session).available_properties(MAST), "objective").kind
+        prop(ExperimentService(session).available_properties(MAST), "objective").kind
         is MetadataKind.TERM
     )
 
@@ -555,7 +569,7 @@ def test_a_declared_kind_overrides_inference(
             for i in range(40)
         ],
     )
-    prop_ = prop(ShotService(session).available_properties(MAST), "setting")
+    prop_ = prop(ExperimentService(session).available_properties(MAST), "setting")
 
     # 40 distinct values with no repeats would infer QUANTITY.
     assert prop_.kind is MetadataKind.TERM
@@ -572,7 +586,7 @@ def test_a_declared_text_kind_removes_a_name_from_the_filter(
             for _ in range(30)
         ],
     )
-    assert "note" not in names(ShotService(session).available_properties(MAST))
+    assert "note" not in names(ExperimentService(session).available_properties(MAST))
 
 
 def test_an_annotation_reports_the_dimension_it_is_localised_on(
@@ -607,7 +621,7 @@ def test_an_annotation_reports_the_dimension_it_is_localised_on(
         ],
     )
     assert prop(
-        ShotService(session).available_properties(MAST), "flat_top"
+        ExperimentService(session).available_properties(MAST), "flat_top"
     ).dimension == ("time")
 
 
@@ -625,7 +639,7 @@ def test_ranges_bound_a_numeric_value(
             for i in range(40)
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     assert service.available_properties(MAST, minimums=["current:2000"]).total == 20
     assert service.available_properties(MAST, maximums=["current:1900"]).total == 20
@@ -671,7 +685,9 @@ def test_a_range_skips_values_that_are_not_numbers(
         ],
     )
     assert (
-        ShotService(session).available_properties(MAST, minimums=["current:100"]).total
+        ExperimentService(session)
+        .available_properties(MAST, minimums=["current:100"])
+        .total
         == 1
     )
 
@@ -680,7 +696,7 @@ def test_a_malformed_range_bound_is_rejected(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
     seed(session, admin_user, MAST, [])
-    service = ShotService(session)
+    service = ExperimentService(session)
     with pytest.raises(FDSValidationError):
         service.available_properties(MAST, minimums=["current:abc"])
     with pytest.raises(FDSValidationError):
@@ -703,7 +719,7 @@ def test_values_are_counted_and_searchable(
             + ["FUELLING SCAN"] * 2
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     everything = service.property_values(MAST, "objective")
     assert everything.distinct == 3
@@ -749,7 +765,7 @@ def test_values_respect_access(session: Session, admin_user: AuthenticatedUser) 
             ),
         ],
     )
-    values = ShotService(session).property_values(
+    values = ExperimentService(session).property_values(
         MAST, "objective", user=ANONYMOUS_USER
     )
     assert [v.value for v in values.values] == ["OPEN"]
@@ -760,8 +776,8 @@ def test_a_name_on_every_record_with_one_value_is_not_offered(
 ) -> None:
     """A filter that cannot divide the scope is not a filter.
 
-    Every MAST shot records `flat_top: true`, so selecting it returns every
-    shot. That it is true of the whole catalogue is worth knowing, but it is a
+    Every MAST experiment records `flat_top: true`, so selecting it returns every
+    experiment. That it is true of the whole catalogue is worth knowing, but it is a
     fact about the data rather than a way to narrow it.
     """
     props(
@@ -769,7 +785,9 @@ def test_a_name_on_every_record_with_one_value_is_not_offered(
         admin_user,
         [ScientificProperty(name="flat_top", value=True) for _ in range(30)],
     )
-    assert "flat_top" not in names(ShotService(session).available_properties(MAST))
+    assert "flat_top" not in names(
+        ExperimentService(session).available_properties(MAST)
+    )
 
 
 def test_the_same_name_is_offered_when_only_some_records_carry_it(
@@ -778,7 +796,7 @@ def test_the_same_name_is_offered_when_only_some_records_carry_it(
     """Coverage is what matters, not the number of values.
 
     One value on *some* records does divide the scope: it is the difference
-    between shots that flat-topped and shots that did not.
+    between experiments that flat-topped and experiments that did not.
     """
     seed(
         session,
@@ -800,7 +818,8 @@ def test_the_same_name_is_offered_when_only_some_records_carry_it(
         ],
     )
     assert (
-        prop(ShotService(session).available_properties(MAST), "flat_top").records == 15
+        prop(ExperimentService(session).available_properties(MAST), "flat_top").records
+        == 15
     )
 
 
@@ -862,7 +881,7 @@ def test_properties_inside_a_group_are_listed_by_path(
             ("1003", {"access_level": AccessLevel.PUBLIC}),
         ],
     )
-    summary = ShotService(session).available_properties("RIG")
+    summary = ExperimentService(session).available_properties("RIG")
 
     assert names(summary) == {
         "coolant.type",
@@ -906,7 +925,7 @@ def test_a_property_inside_an_annotated_group_is_an_annotation(
             ("1002", {"access_level": AccessLevel.PUBLIC}),
         ],
     )
-    summary = ShotService(session).available_properties("RIG")
+    summary = ExperimentService(session).available_properties("RIG")
 
     assert prop(summary, "elm.count").dimension == "time"
     assert prop(summary, "elm.frequency").dimension == "time"
@@ -956,7 +975,7 @@ def test_values_are_listed_for_a_path(
             ),
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     values = service.property_values("RIG", "coolant.type")
     assert values.distinct == 2
@@ -970,7 +989,7 @@ def test_values_are_listed_for_a_path(
 def test_a_group_is_summarised_from_the_instances_meeting_the_filter(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
-    """Scoped to T2, the maximum reported is T2's, not that of T1 on the same shot."""
+    """Scoped to T2, the maximum reported is T2's, not that of T1 on the same experiment."""
     seed(
         session,
         admin_user,
@@ -1037,7 +1056,7 @@ def test_a_group_is_summarised_from_the_instances_meeting_the_filter(
             ),
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     t2 = service.available_properties(
         "RIG", properties=["coolant.thermocouple.id:T2"], include_constant=True
@@ -1059,7 +1078,7 @@ def test_a_group_is_summarised_from_the_instances_meeting_the_filter(
 def test_a_constant_property_is_listed_only_when_asked_for(
     session: Session, admin_user: AuthenticatedUser
 ) -> None:
-    """Every shot is in campaign M9, which cannot narrow anything."""
+    """Every experiment is in campaign M9, which cannot narrow anything."""
     seed(
         session,
         admin_user,
@@ -1085,7 +1104,7 @@ def test_a_constant_property_is_listed_only_when_asked_for(
             ),
         ],
     )
-    service = ShotService(session)
+    service = ExperimentService(session)
 
     assert "campaign" not in names(service.available_properties(MAST))
     kept = service.available_properties(MAST, include_constant=True)

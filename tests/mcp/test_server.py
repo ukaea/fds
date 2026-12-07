@@ -26,23 +26,23 @@ from fds.auth.security import AuthenticatedUser
 from fds.main import app
 from fds.mcp.catalogue import Catalogue
 from fds.mcp.server import (
-    ask_for_device,
-    device_chosen,
+    ask_for_facility,
     explain_dataset,
-    get_shot,
+    facility_chosen,
+    get_experiment,
     mcp,
     open_dataset_code,
     search_datasets,
-    search_shots,
+    search_experiments,
     suggestions,
 )
 from fds.models.dataset import DatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 
 
 class FakeFDS(httpx.AsyncBaseTransport):
@@ -62,7 +62,7 @@ class FakeFDS(httpx.AsyncBaseTransport):
 
 
 class SlowDatasets(FakeFDS):
-    """A FakeFDS that answers a shot's datasets after its other requests, and
+    """A FakeFDS that answers an experiment's datasets after its other requests, and
     keeps the paths it has answered."""
 
     def __init__(self, answers: dict[str, tuple[int, Any]]):
@@ -111,11 +111,11 @@ def mcp_client(token: str | None = None) -> Client:
     )
 
 
-def shot(shot_id: str) -> dict[str, Any]:
+def experiment(experiment_id: str) -> dict[str, Any]:
     return {
-        "id": shot_id,
-        "device_name": "mast",
-        "shot_at": "2013-09-27T15:20:00Z",
+        "id": experiment_id,
+        "facility_name": "mast",
+        "started_at": "2013-09-27T15:20:00Z",
         "effective_access_level": "public",
         "scientific_metadata": [
             {
@@ -123,7 +123,7 @@ def shot(shot_id: str) -> dict[str, Any]:
                 "value": 601164.7,
                 "unit": "A",
                 "kind": "quantity",
-                "description": "Maximum plasma current during the shot.",
+                "description": "Maximum plasma current during the experiment.",
             }
         ],
     }
@@ -133,15 +133,17 @@ async def test_the_model_sees_parameters_but_not_the_catalogue():
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
 
-    schema = tools["search_shots"].input_schema
+    schema = tools["search_experiments"].input_schema
     assert "catalogue" not in schema["properties"]
     assert "ctx" not in schema["properties"]
     assert "required" not in schema
     assert "confinement_mode:H-mode" in schema["properties"]["property"]["description"]
-    assert schema["properties"]["device"]["description"].startswith(
-        "The device's name, such as `mast`. Leave it out"
+    assert schema["properties"]["facility"]["description"].startswith(
+        "The facility's name, such as `mast`. Leave it out"
     )
-    assert tools["search_shots"].annotations == ToolAnnotations(read_only_hint=True)
+    assert tools["search_experiments"].annotations == ToolAnnotations(
+        read_only_hint=True
+    )
 
 
 async def test_the_model_reads_dataset_code_as_plain_text():
@@ -164,12 +166,12 @@ async def test_the_model_sees_the_activity_types_it_can_pick():
     ]
 
 
-async def test_search_shots_sends_the_filters():
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, [])})
+async def test_search_experiments_sends_the_filters():
+    fds = FakeFDS({"/v1/facilities/mast/experiments": (200, [])})
 
-    await search_shots(
+    await search_experiments(
         catalogue_on(fds),
-        device="mast",
+        facility="mast",
         property=["confinement_mode:H-mode", "elm"],
         property_min=["plasma_current_max:700000"],
     )
@@ -181,44 +183,55 @@ async def test_search_shots_sends_the_filters():
     assert "id_prefix" not in params
 
 
-async def test_search_shots_gives_the_next_offset_when_there_are_more():
-    shots = [shot(str(30400 + n)) for n in range(4)]
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, shots)})
+async def test_search_experiments_gives_the_next_offset_when_there_are_more():
+    experiments = [experiment(str(30400 + n)) for n in range(4)]
+    fds = FakeFDS({"/v1/facilities/mast/experiments": (200, experiments)})
 
-    result = await search_shots(catalogue_on(fds), device="mast", offset=6, limit=3)
+    result = await search_experiments(
+        catalogue_on(fds), facility="mast", offset=6, limit=3
+    )
     assert isinstance(result, dict)
 
     assert fds.requests[0].url.params["offset"] == "6"
     assert fds.requests[0].url.params["limit"] == "4"
-    assert [s["shot"] for s in result["shots"]] == ["30400", "30401", "30402"]
+    assert [s["experiment"] for s in result["experiments"]] == [
+        "30400",
+        "30401",
+        "30402",
+    ]
     assert result["next_offset"] == 9
 
 
-async def test_search_shots_gives_no_next_offset_on_the_last_page():
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, [shot("30420")])})
+async def test_search_experiments_gives_no_next_offset_on_the_last_page():
+    fds = FakeFDS({"/v1/facilities/mast/experiments": (200, [experiment("30420")])})
 
-    result = await search_shots(catalogue_on(fds), device="mast", limit=3)
+    result = await search_experiments(catalogue_on(fds), facility="mast", limit=3)
     assert isinstance(result, dict)
 
     assert result["returned"] == 1
     assert "next_offset" not in result
 
 
-async def test_an_empty_search_still_says_which_device_it_searched():
-    fds = FakeFDS({"/v1/devices/mastu/shots": (200, [])})
+async def test_an_empty_search_still_says_which_facility_it_searched():
+    fds = FakeFDS({"/v1/facilities/mastu/experiments": (200, [])})
 
-    result = await search_shots(catalogue_on(fds), device="mastu")
+    result = await search_experiments(catalogue_on(fds), facility="mastu")
 
-    assert result == {"device": "mastu", "shots": [], "offset": 0, "returned": 0}
+    assert result == {
+        "facility": "mastu",
+        "experiments": [],
+        "offset": 0,
+        "returned": 0,
+    }
 
 
-async def test_search_shots_leaves_out_property_descriptions():
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, [shot("30420")])})
+async def test_search_experiments_leaves_out_property_descriptions():
+    fds = FakeFDS({"/v1/facilities/mast/experiments": (200, [experiment("30420")])})
 
-    result = await search_shots(catalogue_on(fds), device="mast")
+    result = await search_experiments(catalogue_on(fds), facility="mast")
     assert isinstance(result, dict)
 
-    assert result["shots"][0]["properties"] == [
+    assert result["experiments"][0]["properties"] == [
         {"name": "plasma_current_max", "value": 601164.7, "unit": "A"}
     ]
 
@@ -226,90 +239,106 @@ async def test_search_shots_leaves_out_property_descriptions():
 async def test_records_link_to_their_landing_page():
     fds = FakeFDS(
         {
-            "/v1/devices/mast/shots": (200, [shot("30420")]),
+            "/v1/facilities/mast/experiments": (200, [experiment("30420")]),
             "/v1/catalog": (200, {"@id": "https://fds.example.org/catalog"}),
         }
     )
 
-    result = await search_shots(catalogue_on(fds), device="mast")
+    result = await search_experiments(catalogue_on(fds), facility="mast")
     assert isinstance(result, dict)
 
-    assert result["shots"][0]["link"] == (
-        "https://fds.example.org/devices/mast/shots/30420"
+    assert result["experiments"][0]["link"] == (
+        "https://fds.example.org/facilities/mast/experiments/30420"
     )
 
 
 async def test_requests_carry_the_callers_token():
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, [])})
+    fds = FakeFDS({"/v1/facilities/mast/experiments": (200, [])})
 
-    await search_shots(catalogue_on(fds, "Bearer abc"), device="mast")
+    await search_experiments(catalogue_on(fds, "Bearer abc"), facility="mast")
 
     assert fds.requests[0].headers["authorization"] == "Bearer abc"
 
 
 async def test_refusal_without_a_token_says_only_public_records_can_be_read():
-    fds = FakeFDS({"/v1/devices/mast/shots": (403, {"detail": "Not authorised"})})
+    fds = FakeFDS(
+        {"/v1/facilities/mast/experiments": (403, {"detail": "Not authorised"})}
+    )
 
     with pytest.raises(ToolError, match="only public records can be read"):
-        await search_shots(catalogue_on(fds), device="mast")
+        await search_experiments(catalogue_on(fds), facility="mast")
 
 
 async def test_an_error_inside_fds_is_reported_with_its_status():
-    fds = FakeFDS({"/v1/devices/mast/shots": (500, {"detail": "Internal error"})})
+    fds = FakeFDS(
+        {"/v1/facilities/mast/experiments": (500, {"detail": "Internal error"})}
+    )
 
     with pytest.raises(ToolError, match="FDS answered 500: Internal error"):
-        await search_shots(catalogue_on(fds), device="mast")
+        await search_experiments(catalogue_on(fds), facility="mast")
 
 
-async def test_get_shot_lists_its_datasets_and_collections():
+async def test_get_experiment_lists_its_datasets_and_collections():
     fds = FakeFDS(
         {
-            "/v1/devices/mast/shots/30420": (200, shot("30420")),
-            "/v1/devices/mast/shots/30420/datasets": (
+            "/v1/facilities/mast/experiments/30420": (200, experiment("30420")),
+            "/v1/facilities/mast/experiments/30420/datasets": (
                 200,
-                [{"id": 1, "name": "equilibrium", "shot_id": "30420"}],
+                [{"id": 1, "name": "equilibrium", "experiment_id": "30420"}],
             ),
-            "/v1/devices/mast/shots/30420/collections": (
+            "/v1/facilities/mast/experiments/30420/collections": (
                 200,
                 [{"id": 6, "name": "jintrac-v220922", "datasets": [{}, {}, {}]}],
             ),
         }
     )
 
-    result = await get_shot(catalogue_on(fds), device="mast", shot="30420")
+    result = await get_experiment(
+        catalogue_on(fds), facility="mast", experiment="30420"
+    )
 
     assert result["properties"][0]["description"] == (
-        "Maximum plasma current during the shot."
+        "Maximum plasma current during the experiment."
     )
     assert [d["name"] for d in result["datasets"]] == ["equilibrium"]
     assert result["collections"][0]["dataset_count"] == 3
     assert result["more_datasets"] is False
 
 
-async def test_get_shot_reports_a_shot_that_does_not_exist():
+async def test_get_experiment_reports_an_experiment_that_does_not_exist():
     fds = FakeFDS(
-        {"/v1/devices/mast/shots/99999": (404, {"detail": "Shot '99999' not found"})}
+        {
+            "/v1/facilities/mast/experiments/99999": (
+                404,
+                {"detail": "Experiment '99999' not found"},
+            )
+        }
     )
 
-    with pytest.raises(ToolError, match="Not found: Shot '99999' not found"):
-        await get_shot(catalogue_on(fds), device="mast", shot="99999")
+    with pytest.raises(ToolError, match="Not found: Experiment '99999' not found"):
+        await get_experiment(catalogue_on(fds), facility="mast", experiment="99999")
 
 
-async def test_get_shot_reports_a_failure_only_once_its_other_requests_finish():
+async def test_get_experiment_reports_a_failure_only_once_its_other_requests_finish():
     fds = SlowDatasets(
-        {"/v1/devices/mast/shots/99999": (404, {"detail": "Shot '99999' not found"})}
+        {
+            "/v1/facilities/mast/experiments/99999": (
+                404,
+                {"detail": "Experiment '99999' not found"},
+            )
+        }
     )
 
     with pytest.raises(ToolError, match="Not found"):
-        await get_shot(catalogue_on(fds), device="mast", shot="99999")
-    assert "/v1/devices/mast/shots/99999/datasets" in fds.answered
+        await get_experiment(catalogue_on(fds), facility="mast", experiment="99999")
+    assert "/v1/facilities/mast/experiments/99999/datasets" in fds.answered
 
 
-async def test_search_datasets_on_a_shot_needs_the_device():
+async def test_search_datasets_on_an_experiment_needs_the_facility():
     fds = FakeFDS({})
 
-    with pytest.raises(ToolError, match="Give `device`"):
-        await search_datasets(catalogue_on(fds), shot="30420")
+    with pytest.raises(ToolError, match="Give `facility`"):
+        await search_datasets(catalogue_on(fds), experiment="30420")
     assert fds.requests == []
 
 
@@ -363,25 +392,32 @@ async def test_records_have_addresses_a_client_can_read():
         resources = [str(r.uri) for r in await client.list_resources()]
         templates = [t.uri_template for t in await client.list_resource_templates()]
 
-    assert resources == ["fds://devices"]
+    assert resources == ["fds://facilities"]
     assert templates == [
-        "fds://shots/{device}/{shot}",
+        "fds://experiments/{facility}/{experiment}",
         "fds://datasets/{id}",
         "fds://collections/{id}",
     ]
 
 
-async def test_typing_a_shot_address_suggests_that_devices_shots():
-    fds = FakeFDS({"/v1/devices/mast/shots": (200, [shot("30420"), shot("30421")])})
+async def test_typing_an_experiment_address_suggests_that_facility_experiments():
+    fds = FakeFDS(
+        {
+            "/v1/facilities/mast/experiments": (
+                200,
+                [experiment("30420"), experiment("30421")],
+            )
+        }
+    )
     ref = ResourceTemplateReference(
-        type="ref/resource", uri="fds://shots/{device}/{shot}"
+        type="ref/resource", uri="fds://experiments/{facility}/{experiment}"
     )
 
     values = await suggestions(
         catalogue_on(fds),
         ref,
-        CompletionArgument(name="shot", value="304"),
-        {"device": "mast"},
+        CompletionArgument(name="experiment", value="304"),
+        {"facility": "mast"},
     )
 
     assert values == ["30420", "30421"]
@@ -392,7 +428,7 @@ async def test_prompts_ask_only_for_what_a_person_types():
     async with Client(mcp) as client:
         prompts = {p.name: p for p in await client.list_prompts()}
 
-    assert [a.name for a in prompts["find_shots"].arguments or []] == ["device"]
+    assert [a.name for a in prompts["find_experiments"].arguments or []] == ["facility"]
     assert [a.name for a in prompts["explain_dataset"].arguments or []] == ["id"]
 
 
@@ -414,73 +450,80 @@ async def test_explain_dataset_brings_the_record_with_it():
     assert '"name": "equilibrium"' in record.resource.text
 
 
-async def test_shot_search_uses_the_only_device_when_none_is_given():
+async def test_experiment_search_uses_the_only_facility_when_none_is_given():
     fds = FakeFDS(
         {
-            "/v1/devices/": (200, [{"name": "mast"}]),
-            "/v1/devices/mast/shots": (200, [shot("30420")]),
+            "/v1/facilities/": (200, [{"name": "mast"}]),
+            "/v1/facilities/mast/experiments": (200, [experiment("30420")]),
         }
     )
 
-    result = await search_shots(catalogue_on(fds))
+    result = await search_experiments(catalogue_on(fds))
 
     assert isinstance(result, dict)
-    assert result["device"] == "mast"
-    assert "device_chosen_by_user" not in result
-    assert result["shots"][0]["shot"] == "30420"
+    assert result["facility"] == "mast"
+    assert "facility_chosen_by_user" not in result
+    assert result["experiments"][0]["experiment"] == "30420"
 
 
-async def test_shot_search_without_a_way_to_ask_needs_the_device():
-    fds = FakeFDS({"/v1/devices/": (200, [{"name": "mast"}, {"name": "mastu"}])})
+async def test_experiment_search_without_a_way_to_ask_needs_the_facility():
+    fds = FakeFDS({"/v1/facilities/": (200, [{"name": "mast"}, {"name": "mastu"}])})
 
     with pytest.raises(ToolError, match="this catalogue holds mast, mastu"):
-        await search_shots(catalogue_on(fds))
+        await search_experiments(catalogue_on(fds))
 
 
-def test_the_question_about_the_device_offers_each_device():
-    devices = [
+def test_the_question_about_the_facility_offers_each_facility():
+    facilities = [
         {"name": "mast", "title": "MAST"},
         {"name": "mastu", "title": "MAST Upgrade"},
     ]
 
-    question = ask_for_device(devices).input_requests or {}
+    question = ask_for_facility(facilities).input_requests or {}
 
-    request = question["device"]
+    request = question["facility"]
     assert isinstance(request, ElicitRequest)
     assert isinstance(request.params, ElicitRequestFormParams)
-    field = request.params.requested_schema["properties"]["device"]
-    assert field["title"] == "Device"
+    field = request.params.requested_schema["properties"]["facility"]
+    assert field["title"] == "Facility"
     assert field["oneOf"] == [
         {"const": "mast", "title": "MAST"},
         {"const": "mastu", "title": "MAST Upgrade"},
     ]
 
 
-def test_a_device_the_user_picks_is_used():
-    assert device_chosen(
-        ElicitResult(action="accept", content={"device": "mastu"})
+def test_a_facility_the_user_picks_is_used():
+    assert facility_chosen(
+        ElicitResult(action="accept", content={"facility": "mastu"})
     ) == ("mastu")
 
 
-def test_declining_to_pick_a_device_tells_the_model_to_ask():
-    with pytest.raises(ToolError, match="Ask them which device"):
-        device_chosen(ElicitResult(action="decline"))
+def test_declining_to_pick_a_facility_tells_the_model_to_ask():
+    with pytest.raises(ToolError, match="Ask them which facility"):
+        facility_chosen(ElicitResult(action="decline"))
 
 
 @pytest.mark.usefixtures("test_client")
 async def test_the_server_at_mcp_reads_the_catalogue(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(
+            name="MAST",
+            type="Tokamak",
+            experiment_label="shot",
+            access_level=AccessLevel.PUBLIC,
+        ),
         user=admin_user,
     )
     session.commit()
 
     async with run_asgi_lifespan(app), mcp_client() as client:
-        result = await client.call_tool("list_devices", {})
+        result = await client.call_tool("list_facilities", {})
 
-    assert [d["name"] for d in result.data["devices"]] == ["mast"]
+    assert [(d["name"], d["experiment_label"]) for d in result.data["facilities"]] == [
+        ("mast", "shot")
+    ]
 
 
 @pytest.mark.usefixtures("test_client")
@@ -491,11 +534,13 @@ async def test_the_server_at_mcp_reads_with_the_token_sent_to_it(
     mock_jwt_decode,
     monkeypatch,
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="JET", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="JET", type="Tokamak"), user=admin_user
     )
-    ShotService(session).create(
-        ShotCreate(device_name="JET", id="200", access_level=AccessLevel.RESTRICTED),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            facility_name="JET", id="200", access_level=AccessLevel.RESTRICTED
+        ),
         user=admin_user,
     )
     session.commit()
@@ -508,13 +553,15 @@ async def test_the_server_at_mcp_reads_with_the_token_sent_to_it(
 
     async with run_asgi_lifespan(app):
         async with mcp_client() as client:
-            anonymous = await client.call_tool("search_shots", {"device": "JET"})
+            anonymous = await client.call_tool(
+                "search_experiments", {"facility": "JET"}
+            )
         async with mcp_client("admin-token") as client:
-            admin = await client.call_tool("search_shots", {"device": "JET"})
+            admin = await client.call_tool("search_experiments", {"facility": "JET"})
 
-    assert anonymous.data["shots"] == []
+    assert anonymous.data["experiments"] == []
     assert "not_signed_in" in anonymous.data
-    assert [s["shot"] for s in admin.data["shots"]] == ["200"]
+    assert [s["experiment"] for s in admin.data["experiments"]] == ["200"]
     assert "not_signed_in" not in admin.data
     assert mock_jwt_decode.call_args.args[0] == "admin-token"
 
@@ -523,15 +570,15 @@ async def test_the_server_at_mcp_reads_with_the_token_sent_to_it(
 async def test_results_read_without_a_token_say_where_to_log_in(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", type="Tokamak", access_level=AccessLevel.PUBLIC),
         user=admin_user,
     )
     session.commit()
 
     async with run_asgi_lifespan(app), mcp_client() as client:
-        result = await client.call_tool("list_devices", {})
-        record = await client.read_resource("fds://devices")
+        result = await client.call_tool("list_facilities", {})
+        record = await client.read_resource("fds://facilities")
 
     metadata = "http://fds.example.org/.well-known/oauth-protected-resource/mcp"
     assert "public records only" in result.data["not_signed_in"]
@@ -559,15 +606,15 @@ def test_the_server_at_mcp_refuses_a_token_fds_would_refuse(test_client: TestCli
 async def test_dataset_code_from_mcp_asks_for_credentials_where_the_client_called(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="JET", type="Tokamak"), user=admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="JET", type="Tokamak"), user=admin_user
     )
     dataset = DatasetService(session).create(
         DatasetCreate(
             name="core_temp",
             url="s3://bucket/core_temp.nc",
             media_type="application/x-netcdf",
-            device_name="JET",
+            facility_name="JET",
             access_level=AccessLevel.RESTRICTED,
         ),
         user=admin_user,

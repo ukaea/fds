@@ -9,7 +9,7 @@ A **Source** is the registry of things that produce data, but a Source is *not* 
 | `Source.kind` | Example | PROV-O projection |
 | --- | --- | --- |
 | `software` | EFIT, JINTRAC, a scheduler | `prov:SoftwareAgent` |
-| `instrument` | a Thomson scattering system | `prov:Entity`: a device an activity *used* (it has no agency) |
+| `instrument` | a Thomson scattering system | `prov:Entity`: a facility an activity *used* (it has no agency) |
 | `person` | an operator, a PI | `prov:Person` |
 | `organization` | a diagnostic group | `prov:Organization` |
 

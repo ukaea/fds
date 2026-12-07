@@ -13,8 +13,8 @@ nav = [
   { Operations = "operations.md" },
   { "Data Model" = [
     "data-model/index.md",
-    { "Device" = "data-model/device.md" },
-    { "Shot" = "data-model/shot.md" },
+    { "Facility" = "data-model/facility.md" },
+    { "Experiment" = "data-model/experiment.md" },
     { "Dataset & Distribution" = "data-model/dataset.md" },
     { "Collection" = "data-model/collection.md" },
     { "Source" = "data-model/source.md" },

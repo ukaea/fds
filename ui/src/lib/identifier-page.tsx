@@ -25,7 +25,7 @@ async function get(path: string, accept: string): Promise<Response | null> {
 
 /**
  * JSON from the versioned API, for a page that has to resolve a name to an
- * id. `path` is the route below the API's version, such as `/devices/mast`.
+ * id. `path` is the route below the API's version, such as `/facilities/mast`.
  */
 export async function fetchJson<T>(path: string): Promise<T | null> {
   const response = await get(`${API_VERSION}${path}`, 'application/json');
@@ -43,7 +43,7 @@ export async function fetchJsonLd(path: string): Promise<JsonLd | null> {
 }
 
 /**
- * The node a document is about. Devices, shots, datasets and collections come
+ * The node a document is about. Facilities, experiments, datasets and collections come
  * as an `@graph` holding the resource and FDS's catalogue record of it; sources
  * and activities are a single node.
  */

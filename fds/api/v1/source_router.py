@@ -22,8 +22,8 @@ def create_source(
     user: CurrentUserDep,
 ) -> SourceRead:
     """
-    Create a new source. A source linked to a device needs one of the device's
-    write roles; one linked to no device needs fds-admin.
+    Create a new source. A source linked to a facility needs one of the facility's
+    write roles; one linked to no facility needs fds-admin.
     """
     source = source_service.create(source_in, user)
     return source_service.to_read_model(source)

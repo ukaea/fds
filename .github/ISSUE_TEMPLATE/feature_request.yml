@@ -32,7 +32,7 @@ body:
     attributes:
       label: Which areas does this touch?
       options:
-        - label: Data model (Device, Shot, Dataset, Collection, Source, Activity)
+        - label: Data model (Facility, Experiment, Dataset, Collection, Source, Activity)
         - label: Access control or credential vending
         - label: Semantic metadata (DCAT, PROV-O, JSON-LD)
         - label: Storage providers (S3, GCS, Azure)

@@ -45,24 +45,24 @@ class LocalFilters(RecordFilters):
     )
 
 
-class ShotSpanFilters(BaseModel):
-    """The filters of a listing that spans shots: every record, or a device's."""
+class ExperimentSpanFilters(BaseModel):
+    """The filters of a listing that spans experiments: every record, or a facility's."""
 
-    shot_id_prefix: str | None = Field(
+    experiment_id_prefix: str | None = Field(
         None,
-        description="Keep the records on a shot whose ID starts with this, so `304` "
-        "finds those on shots 30420 and 30421. A record on no shot never matches.",
+        description="Keep the records on an experiment whose ID starts with this, so `304` "
+        "finds those on experiments 30420 and 30421. A record on no experiment never matches.",
     )
 
 
-class DatasetShotSpanFilters(ShotSpanFilters):
-    shot_properties: list[str] = Field(
+class DatasetExperimentSpanFilters(ExperimentSpanFilters):
+    experiment_properties: list[str] = Field(
         default_factory=list,
-        alias="shot_property",
-        description="Keep the datasets whose shot has this property, in the forms "
+        alias="experiment_property",
+        description="Keep the datasets whose experiment has this property, in the forms "
         "`property` takes. With `name` it spans both levels: "
-        "`?name=equilibrium&shot_property=elm` finds the equilibrium datasets of "
-        "shots that had ELMs. A dataset on no shot never matches.",
+        "`?name=equilibrium&experiment_property=elm` finds the equilibrium datasets of "
+        "experiments that had ELMs. A dataset on no experiment never matches.",
     )
 
 
@@ -77,12 +77,12 @@ class DatasetIncludes(BaseModel):
     include_geometry: bool = Field(
         False,
         description="Add `geometry`: the versions each dataset's "
-        "`geometry_references` resolve to for its shot.",
+        "`geometry_references` resolve to for its experiment.",
     )
     include_calibration: bool = Field(
         False,
         description="Add `calibration`: the versions each dataset's "
-        "`calibration_references` resolve to for its shot, by ascending "
+        "`calibration_references` resolve to for its experiment, by ascending "
         "`calibration_stage`.",
     )
     include_annotations: bool = Field(

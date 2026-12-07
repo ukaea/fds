@@ -20,18 +20,18 @@ from fds.models.dataset import (
     DatasetDerivationCreate,
     GeneratedDatasetCreate,
 )
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.file_access import S3Credentials
 from fds.models.identity import AuthenticatedUser
 from fds.models.policy import AccessLevel
 from fds.models.scientific_metadata import ScientificProperty
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 from tests.conftest import changes, request_line
 
@@ -41,8 +41,8 @@ SERVES_NO_RECORDS = {
     "/health",
     "/v1/federation/members",
     "/v1/federation/datasets",
-    "/v1/federation/devices/{device_name}/datasets",
-    "/v1/federation/devices/{device_name}/shots/{shot_id}/datasets",
+    "/v1/federation/facilities/{facility_name}/datasets",
+    "/v1/federation/facilities/{facility_name}/experiments/{experiment_id}/datasets",
 }
 
 # Routes that answer with ids alone, so no word in the response shows what they
@@ -86,14 +86,14 @@ def filled(path: str, values: dict[str, str]) -> str:
 
 @pytest.fixture
 def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]:
-    """A restricted device holding one of every kind of record, and the value of
+    """A restricted facility holding one of every kind of record, and the value of
     each route parameter that names one of them.
 
     Every record mentions the divertor and no URL does, so a response that
     contains "divertor" shows one of these records.
     """
-    DeviceService(session).create(
-        DeviceCreate(
+    FacilityService(session).create(
+        FacilityCreate(
             name="tokamak",
             title="Tokamak, divertor experiments",
             access_level=AccessLevel.RESTRICTED,
@@ -101,47 +101,47 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]
         ),
         admin_user,
     )
-    ShotService(session).create(
-        ShotCreate(
+    ExperimentService(session).create(
+        ExperimentCreate(
             id="30420",
-            device_name="tokamak",
+            facility_name="tokamak",
             scientific_metadata=[
                 ScientificProperty(name="configuration", value="divertor")
             ],
         ),
         admin_user,
     )
-    # A second shot without the property, so the shot summary lists it: a
-    # property every shot holds with one value narrows nothing and is left out.
-    ShotService(session).create(
-        ShotCreate(id="30421", device_name="tokamak"), admin_user
+    # A second experiment without the property, so the experiment summary lists it: a
+    # property every experiment holds with one value narrows nothing and is left out.
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="tokamak"), admin_user
     )
     sources = SourceService(session)
     thermal_model = sources.create(
         SourceCreate(
             name="divertor-thermal-model",
             kind=SourceKind.SOFTWARE,
-            device_name="tokamak",
+            facility_name="tokamak",
         ),
         admin_user,
     )
     workflow = sources.create(
         SourceCreate(
-            name="divertor-workflow", kind=SourceKind.SOFTWARE, device_name="tokamak"
+            name="divertor-workflow", kind=SourceKind.SOFTWARE, facility_name="tokamak"
         ),
         admin_user,
     )
     camera = sources.create(
         SourceCreate(
-            name="divertor-camera", kind=SourceKind.INSTRUMENT, device_name="tokamak"
+            name="divertor-camera", kind=SourceKind.INSTRUMENT, facility_name="tokamak"
         ),
         admin_user,
     )
     temperature = DatasetService(session).create(
         DatasetCreate(
             name="divertor-temperature",
-            device_name="tokamak",
-            shot_id="30420",
+            facility_name="tokamak",
+            experiment_id="30420",
             url="s3://divertor-study/temperature.nc",
             format="NetCDF-4",
         ),
@@ -170,8 +170,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]
             outputs=[
                 GeneratedDatasetCreate(
                     name="divertor-heat-flux",
-                    device_name="tokamak",
-                    shot_id="30420",
+                    facility_name="tokamak",
+                    experiment_id="30420",
                     url="s3://divertor-study/heat-flux.nc",
                     format="NetCDF-4",
                     derived_from=[
@@ -193,8 +193,8 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]
     analysis = collections.create(
         CollectionCreate(
             name="divertor-heat-flux-analysis",
-            device_name="tokamak",
-            shot_id="30420",
+            facility_name="tokamak",
+            experiment_id="30420",
             activity_id=activity.id,
             scientific_metadata=[
                 ScientificProperty(name="configuration", value="divertor")
@@ -205,7 +205,7 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]
     )
     calibration = collections.create(
         CollectionCreate(
-            name="divertor-calibration", device_name="tokamak", shot_id="30420"
+            name="divertor-calibration", facility_name="tokamak", experiment_id="30420"
         ),
         admin_user,
     )
@@ -213,9 +213,9 @@ def catalogue(session: Session, admin_user: AuthenticatedUser) -> dict[str, str]
     assert calibration.id is not None
     collections.add_child_collection(analysis.id, calibration.id, admin_user)
     return {
-        "devices/{name}": "tokamak",
-        "devices/{device_name}": "tokamak",
-        "shots/{shot_id}": "30420",
+        "facilities/{name}": "tokamak",
+        "facilities/{facility_name}": "tokamak",
+        "experiments/{experiment_id}": "30420",
         "properties/{name}": "configuration",
         "sources/{id}": str(thermal_model.id),
         "activities/{id}": str(activity.id),
@@ -320,7 +320,7 @@ def test_admin_is_issued_credentials_for_the_restricted_data(
 ):
     response = test_client.post(
         "/v1/file-access/credentials",
-        json={"device_name": "tokamak", "shot_id": "30420"},
+        json={"facility_name": "tokamak", "experiment_id": "30420"},
         headers=admin_user_token,
     )
 
@@ -331,7 +331,7 @@ def test_admin_is_issued_credentials_for_the_restricted_data(
 def test_anonymous_caller_is_issued_no_credentials(test_client, catalogue, storage):
     response = test_client.post(
         "/v1/file-access/credentials",
-        json={"device_name": "tokamak", "shot_id": "30420"},
+        json={"facility_name": "tokamak", "experiment_id": "30420"},
     )
 
     assert response.status_code in (200, 401, 403, 404)
@@ -343,7 +343,7 @@ def test_caller_without_a_role_is_issued_no_credentials(
 ):
     response = test_client.post(
         "/v1/file-access/credentials",
-        json={"device_name": "tokamak", "shot_id": "30420"},
+        json={"facility_name": "tokamak", "experiment_id": "30420"},
         headers=non_admin_user_token,
     )
 
@@ -358,16 +358,18 @@ def write_requests(catalogue: dict[str, str]) -> dict[tuple[str, str], dict[str,
     route that requires a query. Every other write route names its record in
     its path and is sent an empty body."""
     return {
-        ("POST", "/v1/devices/"): {"json": {"name": "stellarator"}},
-        ("POST", "/v1/devices/{device_name}/sources"): {
+        ("POST", "/v1/facilities/"): {"json": {"name": "stellarator"}},
+        ("POST", "/v1/facilities/{facility_name}/sources"): {
             "json": {"name": "neutron-transport", "kind": "software"}
         },
-        ("POST", "/v1/devices/{device_name}/shots"): {"json": {"id": "30422"}},
+        ("POST", "/v1/facilities/{facility_name}/experiments"): {
+            "json": {"id": "30422"}
+        },
         ("POST", "/v1/sources/"): {
             "json": {
                 "name": "neutron-transport",
                 "kind": "software",
-                "device_name": "tokamak",
+                "facility_name": "tokamak",
             }
         },
         ("POST", "/v1/activities/"): {
@@ -382,16 +384,17 @@ def write_requests(catalogue: dict[str, str]) -> dict[tuple[str, str], dict[str,
         ("POST", "/v1/datasets"): {
             "json": {
                 "name": "neutron-yield",
-                "device_name": "tokamak",
-                "shot_id": "30420",
+                "facility_name": "tokamak",
+                "experiment_id": "30420",
             }
         },
-        ("POST", "/v1/devices/{device_name}/datasets"): {
+        ("POST", "/v1/facilities/{facility_name}/datasets"): {
             "json": {"name": "neutron-yield"}
         },
-        ("POST", "/v1/devices/{device_name}/shots/{shot_id}/datasets"): {
-            "json": {"name": "neutron-yield"}
-        },
+        (
+            "POST",
+            "/v1/facilities/{facility_name}/experiments/{experiment_id}/datasets",
+        ): {"json": {"name": "neutron-yield"}},
         ("POST", "/v1/datasets/{dataset_id}/derivations"): {
             "json": {"source_label": "neutron-camera"}
         },
@@ -401,16 +404,17 @@ def write_requests(catalogue: dict[str, str]) -> dict[tuple[str, str], dict[str,
         ("POST", "/v1/collections"): {
             "json": {
                 "name": "neutron-analysis",
-                "device_name": "tokamak",
-                "shot_id": "30420",
+                "facility_name": "tokamak",
+                "experiment_id": "30420",
             }
         },
-        ("POST", "/v1/devices/{device_name}/collections"): {
+        ("POST", "/v1/facilities/{facility_name}/collections"): {
             "json": {"name": "neutron-analysis"}
         },
-        ("POST", "/v1/devices/{device_name}/shots/{shot_id}/collections"): {
-            "json": {"name": "neutron-analysis"}
-        },
+        (
+            "POST",
+            "/v1/facilities/{facility_name}/experiments/{experiment_id}/collections",
+        ): {"json": {"name": "neutron-analysis"}},
     }
 
 

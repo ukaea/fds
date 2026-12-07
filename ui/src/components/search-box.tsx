@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
 
-/** A search field with its magnifier, as the shot list and the simulation browser use it. */
+/** A search field with its magnifier, as the experiment list and the simulation browser use it. */
 export function SearchBox({
   value,
   onChange,

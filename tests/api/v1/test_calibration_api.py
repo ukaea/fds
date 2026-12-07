@@ -6,7 +6,7 @@ from fds.models.coverage import Coverage
 from fds.services.jsonld import map_dataset_to_dcat
 from tests.conftest import resource
 
-COVERS_150 = Coverage(shots=["150"])
+COVERS_150 = Coverage(experiments=["150"])
 
 
 def test_include_calibration_off_by_default(

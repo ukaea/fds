@@ -62,7 +62,7 @@ class DescriptiveMixin(SQLModel):
 class ScientificMetadataMixin(SQLModel):
     """Mixin adding the searchable scientific-metadata list to a model.
 
-    Carried by the things a user searches for: a Shot, a Dataset, and a
+    Carried by the things a user searches for: an Experiment, a Dataset, and a
     Collection. What the claims are *about* differs by model, but their shape,
     their projection to ``schema:additionalProperty`` and the ``property``
     filter that queries them do not, which is what makes one field serve all

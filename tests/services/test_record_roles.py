@@ -5,17 +5,17 @@ from fds.auth.access_control import check_read
 from fds.models.activity import ActivityCreate, ActivityType
 from fds.models.collection import CollectionCreate
 from fds.models.dataset import DatasetCreate, DatasetUpdate, GeneratedDatasetCreate
-from fds.models.device import DeviceCreate
+from fds.models.experiment import ExperimentCreate
+from fds.models.facility import FacilityCreate
 from fds.models.identity import ANONYMOUS_USER, AuthenticatedUser
 from fds.models.policy import AccessLevel
-from fds.models.shot import ShotCreate
 from fds.models.source import SourceCreate, SourceKind, SourceUpdate
 from fds.services.activity_service import ActivityService
 from fds.services.collection_service import CollectionService
 from fds.services.dataset_service import DatasetService
-from fds.services.device_service import DeviceService
 from fds.services.exceptions import ForbiddenError
-from fds.services.shot_service import ShotService
+from fds.services.experiment_service import ExperimentService
+from fds.services.facility_service import FacilityService
 from fds.services.source_service import SourceService
 
 PUBLIC = AccessLevel.PUBLIC
@@ -28,8 +28,8 @@ JET_COLLAB = AuthenticatedUser(id="collab", roles=("jet-collab",))
 
 @pytest.fixture
 def mast(session: Session, admin_user: AuthenticatedUser) -> None:
-    DeviceService(session).create(
-        DeviceCreate(
+    FacilityService(session).create(
+        FacilityCreate(
             name="MAST",
             access_level=RESTRICTED,
             read_roles=["mast-read"],
@@ -37,17 +37,22 @@ def mast(session: Session, admin_user: AuthenticatedUser) -> None:
         ),
         admin_user,
     )
-    ShotService(session).create(ShotCreate(id="30421", device_name="MAST"), admin_user)
+    ExperimentService(session).create(
+        ExperimentCreate(id="30421", facility_name="MAST"), admin_user
+    )
 
 
 def restricted_dataset(
-    session: Session, user: AuthenticatedUser, shot_id: str | None = "30421", **fields
+    session: Session,
+    user: AuthenticatedUser,
+    experiment_id: str | None = "30421",
+    **fields,
 ):
     return DatasetService(session).create(
         DatasetCreate(
             name="thomson",
-            device_name="MAST",
-            shot_id=shot_id,
+            facility_name="MAST",
+            experiment_id=experiment_id,
             access_level=RESTRICTED,
             **fields,
         ),
@@ -56,11 +61,13 @@ def restricted_dataset(
 
 
 @pytest.mark.usefixtures("mast")
-@pytest.mark.parametrize("shot_id", ["30421", None], ids=["in-shot", "on-device"])
-def test_device_read_roles_read_restricted_datasets(
-    session: Session, admin_user: AuthenticatedUser, shot_id: str | None
+@pytest.mark.parametrize(
+    "experiment_id", ["30421", None], ids=["in-experiment", "on-facility"]
+)
+def test_facility_read_roles_read_restricted_datasets(
+    session: Session, admin_user: AuthenticatedUser, experiment_id: str | None
 ):
-    dataset = restricted_dataset(session, admin_user, shot_id)
+    dataset = restricted_dataset(session, admin_user, experiment_id)
 
     check_read(dataset, session, MAST_READER)
     with pytest.raises(ForbiddenError, match="one of roles: mast-read, mast-write"):
@@ -68,16 +75,18 @@ def test_device_read_roles_read_restricted_datasets(
 
 
 @pytest.mark.usefixtures("mast")
-@pytest.mark.parametrize("shot_id", ["30421", None], ids=["in-shot", "on-device"])
-def test_device_read_roles_read_restricted_collections(
-    session: Session, admin_user: AuthenticatedUser, shot_id: str | None
+@pytest.mark.parametrize(
+    "experiment_id", ["30421", None], ids=["in-experiment", "on-facility"]
+)
+def test_facility_read_roles_read_restricted_collections(
+    session: Session, admin_user: AuthenticatedUser, experiment_id: str | None
 ):
     collections = CollectionService(session)
     collection = collections.create(
         CollectionCreate(
             name="analysed",
-            device_name="MAST",
-            shot_id=shot_id,
+            facility_name="MAST",
+            experiment_id=experiment_id,
             access_level=RESTRICTED,
         ),
         admin_user,
@@ -106,15 +115,15 @@ def test_any_one_listed_read_role_is_enough(
     check_read(dataset, session, JET_COLLAB)
 
 
-def test_a_public_device_names_read_roles_for_its_restricted_records(
+def test_a_public_facility_names_read_roles_for_its_restricted_records(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="MAST", access_level=PUBLIC, read_roles=["mast-read"]),
+    FacilityService(session).create(
+        FacilityCreate(name="MAST", access_level=PUBLIC, read_roles=["mast-read"]),
         admin_user,
     )
     dataset = DatasetService(session).create(
-        DatasetCreate(name="thomson", device_name="MAST", access_level=RESTRICTED),
+        DatasetCreate(name="thomson", facility_name="MAST", access_level=RESTRICTED),
         admin_user,
     )
 
@@ -123,12 +132,12 @@ def test_a_public_device_names_read_roles_for_its_restricted_records(
         check_read(dataset, session, JET_READER)
 
 
-def test_a_device_with_no_lists_is_fds_admin_only(
+def test_a_facility_with_no_lists_is_fds_admin_only(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(DeviceCreate(name="JET"), admin_user)
+    FacilityService(session).create(FacilityCreate(name="JET"), admin_user)
     dataset = DatasetService(session).create(
-        DatasetCreate(name="kk3", device_name="JET", access_level=RESTRICTED),
+        DatasetCreate(name="kk3", facility_name="JET", access_level=RESTRICTED),
         admin_user,
     )
 
@@ -136,7 +145,7 @@ def test_a_device_with_no_lists_is_fds_admin_only(
         check_read(dataset, session, JET_READER)
     with pytest.raises(ForbiddenError, match="requires role: fds-admin"):
         DatasetService(session).create(
-            DatasetCreate(name="lidar", device_name="JET"), JET_READER
+            DatasetCreate(name="lidar", facility_name="JET"), JET_READER
         )
 
 
@@ -145,15 +154,17 @@ def test_a_read_role_cannot_write(session: Session):
     with pytest.raises(ForbiddenError, match="mast-write"):
         restricted_dataset(session, MAST_READER)
     with pytest.raises(ForbiddenError, match="mast-write"):
-        ShotService(session).create(
-            ShotCreate(id="30422", device_name="MAST"), MAST_READER
+        ExperimentService(session).create(
+            ExperimentCreate(id="30422", facility_name="MAST"), MAST_READER
         )
 
 
 @pytest.mark.usefixtures("mast")
-def test_a_write_role_writes_shots_and_datasets(session: Session):
-    ShotService(session).create(ShotCreate(id="30422", device_name="MAST"), MAST_WRITER)
-    dataset = restricted_dataset(session, MAST_WRITER, shot_id="30422")
+def test_a_write_role_writes_experiments_and_datasets(session: Session):
+    ExperimentService(session).create(
+        ExperimentCreate(id="30422", facility_name="MAST"), MAST_WRITER
+    )
+    dataset = restricted_dataset(session, MAST_WRITER, experiment_id="30422")
     assert dataset.id is not None
     datasets = DatasetService(session)
 
@@ -179,19 +190,21 @@ def test_only_fds_admin_sets_write_roles(
 
 
 @pytest.mark.usefixtures("mast")
-def test_a_shots_write_roles_replace_its_devices(
+def test_an_experiments_write_roles_replace_its_facility_roles(
     session: Session, admin_user: AuthenticatedUser
 ):
-    ShotService(session).create(
-        ShotCreate(id="30500", device_name="MAST", write_roles=["campaign-crew"]),
+    ExperimentService(session).create(
+        ExperimentCreate(
+            id="30500", facility_name="MAST", write_roles=["campaign-crew"]
+        ),
         admin_user,
     )
     crew = AuthenticatedUser(id="crew", roles=("campaign-crew",))
 
-    restricted_dataset(session, crew, shot_id="30500")
+    restricted_dataset(session, crew, experiment_id="30500")
     with pytest.raises(ForbiddenError, match="campaign-crew"):
         DatasetService(session).create(
-            DatasetCreate(name="other", device_name="MAST", shot_id="30500"),
+            DatasetCreate(name="other", facility_name="MAST", experiment_id="30500"),
             MAST_WRITER,
         )
 
@@ -240,10 +253,10 @@ def test_a_restricted_source_is_hidden(session: Session, admin_user: Authenticat
 
 
 @pytest.mark.usefixtures("mast")
-def test_a_source_uses_its_devices_lists(session: Session):
+def test_a_source_uses_its_facility_lists(session: Session):
     sources = SourceService(session)
     thomson = sources.create(
-        SourceCreate(name="thomson", kind=SourceKind.INSTRUMENT, device_name="MAST"),
+        SourceCreate(name="thomson", kind=SourceKind.INSTRUMENT, facility_name="MAST"),
         MAST_WRITER,
     )
     assert thomson.id is not None
@@ -256,7 +269,7 @@ def test_a_source_uses_its_devices_lists(session: Session):
     )
 
 
-def test_fds_admin_hands_over_a_source_on_no_device(
+def test_fds_admin_hands_over_a_source_on_no_facility(
     session: Session, admin_user: AuthenticatedUser
 ):
     sources = SourceService(session)
@@ -288,7 +301,7 @@ def test_a_writer_creates_a_run_with_its_outputs(session: Session):
             activity_type=ActivityType.SIMULATION,
             outputs=[
                 GeneratedDatasetCreate(
-                    name="jetto", device_name="MAST", shot_id="30421"
+                    name="jetto", facility_name="MAST", experiment_id="30421"
                 )
             ],
         ),
@@ -310,15 +323,15 @@ def test_a_run_with_no_outputs_needs_fds_admin(session: Session):
 def test_writing_a_run_needs_every_output(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="JET", write_roles=["jet-write"]), admin_user
+    FacilityService(session).create(
+        FacilityCreate(name="JET", write_roles=["jet-write"]), admin_user
     )
     activity = ActivityService(session).create(
         ActivityCreate(
             activity_type=ActivityType.SIMULATION,
             outputs=[
-                GeneratedDatasetCreate(name="mast-run", device_name="MAST"),
-                GeneratedDatasetCreate(name="jet-run", device_name="JET"),
+                GeneratedDatasetCreate(name="mast-run", facility_name="MAST"),
+                GeneratedDatasetCreate(name="jet-run", facility_name="JET"),
             ],
         ),
         admin_user,
@@ -348,7 +361,7 @@ def test_naming_an_unreadable_source_is_refused(
             ActivityCreate(
                 activity_type=ActivityType.SIMULATION,
                 source_id=hidden.id,
-                outputs=[GeneratedDatasetCreate(name="run", device_name="MAST")],
+                outputs=[GeneratedDatasetCreate(name="run", facility_name="MAST")],
             ),
             MAST_WRITER,
         )
@@ -358,12 +371,12 @@ def test_naming_an_unreadable_source_is_refused(
 def test_naming_an_unreadable_input_is_refused(
     session: Session, admin_user: AuthenticatedUser
 ):
-    DeviceService(session).create(
-        DeviceCreate(name="JET", access_level=RESTRICTED, read_roles=["jet-read"]),
+    FacilityService(session).create(
+        FacilityCreate(name="JET", access_level=RESTRICTED, read_roles=["jet-read"]),
         admin_user,
     )
     jet_data = DatasetService(session).create(
-        DatasetCreate(name="jet-profiles", device_name="JET"), admin_user
+        DatasetCreate(name="jet-profiles", facility_name="JET"), admin_user
     )
     assert jet_data.id is not None
 
@@ -372,7 +385,7 @@ def test_naming_an_unreadable_input_is_refused(
             ActivityCreate(
                 activity_type=ActivityType.SIMULATION,
                 inputs=[jet_data.id],
-                outputs=[GeneratedDatasetCreate(name="run", device_name="MAST")],
+                outputs=[GeneratedDatasetCreate(name="run", facility_name="MAST")],
             ),
             MAST_WRITER,
         )
@@ -396,7 +409,7 @@ def test_a_run_leaves_out_sources_the_caller_may_not_read(
         ActivityCreate(
             activity_type=ActivityType.SIMULATION,
             source_id=hidden.id,
-            outputs=[GeneratedDatasetCreate(name="run", device_name="MAST")],
+            outputs=[GeneratedDatasetCreate(name="run", facility_name="MAST")],
         ),
         admin_user,
     )

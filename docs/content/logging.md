@@ -39,7 +39,7 @@ says how the request showed it:
 | --- | --- | --- |
 | `restricted_read` | fetched the record on its own | `GET /v1/datasets/31` |
 | `restricted_listed` | returned the record in a listing or search | `GET /v1/datasets` |
-| `restricted_summarised` | counted the record in a property summary | `GET /v1/devices/mast/shots/properties` |
+| `restricted_summarised` | counted the record in a property summary | `GET /v1/facilities/mast/experiments/properties` |
 
 FDS does not name public or embargoed records in these fields. Anyone can see their metadata, so
 seeing it needs no permission.
@@ -108,9 +108,9 @@ wrote the line.
 A change to a record:
 
 ```json
-{"actor_id": "f7052ccf...2d4bc", "resource_type": "device", "operation": "update", "id": 1,
+{"actor_id": "f7052ccf...2d4bc", "resource_type": "facility", "operation": "update", "id": 1,
  "name": "mast", "changed_fields": ["access_level"], "access_level_before": "restricted",
- "access_level_after": "public", "event": "device.update", "level": "info",
+ "access_level_after": "public", "event": "facility.update", "level": "info",
  "logger": "fds.audit", "timestamp": "2026-09-11T11:07:36.032770Z"}
 ```
 
@@ -124,14 +124,14 @@ A request, naming the restricted records it showed:
  "trace_id": "9360d49cd07c6578aa9e7d3bc5d53a2a", "timestamp": "..."}
 ```
 
-Each `restricted_` field groups records by type and names them by id: `"dataset": [31]`. A shot
-has no id of its own, so FDS names it by device and shot number: `"shot": ["mast/30420"]`.
+Each `restricted_` field groups records by type and names them by id: `"dataset": [31]`. An experiment
+has no id of its own, so FDS names it by facility and experiment number: `"experiment": ["mast/30420"]`.
 
 A property summary returns no records, so `restricted_summarised` gives a count per type instead:
-`"restricted_summarised": {"shot": 1520}`.
+`"restricted_summarised": {"experiment": 1520}`.
 
-A dataset listing filtered with `shot_property` picks datasets by their shots' metadata. Its
-`restricted_listed` names the restricted shots of the datasets it returns, as well as the
+A dataset listing filtered with `experiment_property` picks datasets by their experiments' metadata. Its
+`restricted_listed` names the restricted experiments of the datasets it returns, as well as the
 datasets.
 
 `duration_ms` is how long FDS took to answer, in milliseconds, from receiving the request until it

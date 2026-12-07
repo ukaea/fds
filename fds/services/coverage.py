@@ -7,7 +7,7 @@ from sqlmodel import Session, select, tuple_
 from fds.core.timeutils import as_utc
 from fds.models.coverage import Coverage
 from fds.models.dataset import Dataset
-from fds.models.shot import Shot
+from fds.models.experiment import Experiment
 
 
 def as_coverage(applies_to: object) -> Coverage:
@@ -18,11 +18,14 @@ def as_coverage(applies_to: object) -> Coverage:
 
 
 def _endpoints(coverage: Coverage) -> list[str]:
-    """The shot ids bounding ``coverage``'s shot ranges."""
+    """The experiment ids bounding ``coverage``'s experiment ranges."""
     return [
         endpoint
-        for shot_range in coverage.shot_ranges
-        for endpoint in (shot_range.from_shot, shot_range.to_shot)
+        for experiment_range in coverage.experiment_ranges
+        for endpoint in (
+            experiment_range.from_experiment,
+            experiment_range.to_experiment,
+        )
         if endpoint is not None
     ]
 
@@ -66,54 +69,54 @@ class _Segment:
 
 
 class CoverageMatcher:
-    """Whether a shot coverage (``applies_to``) includes a shot, and whether two
-    coverages overlap. Shared by every shot-ranged dataset relationship: reference
-    versions (geometry, calibration) and device-level annotations all resolve by
+    """Whether an experiment coverage (``applies_to``) includes an experiment, and whether two
+    coverages overlap. Shared by every experiment-ranged dataset relationship: reference
+    versions (geometry, calibration) and facility-level annotations all resolve by
     the same coverage rules.
 
-    Shot-range endpoints resolve to their ``shot_at`` at read time; date ranges are
-    literal half-open windows; explicit shots match by id, or by ``shot_at`` when
+    Experiment-range endpoints resolve to their ``started_at`` at read time; date ranges are
+    literal half-open windows; explicit experiments match by id, or by ``started_at`` when
     testing overlap.
     """
 
     def __init__(self, session: Session) -> None:
         self.session = session
-        self._loaded: dict[tuple[str | None, str], Shot | None] = {}
+        self._loaded: dict[tuple[str | None, str], Experiment | None] = {}
 
     def load(self, versions: Iterable[Dataset]) -> None:
-        """Look up, in one query, the shots bounding ``versions``' shot ranges,
+        """Look up, in one query, the experiments bounding ``versions``' experiment ranges,
         so ``covers`` issues no queries for them. Listings use this.
 
-        ``covers`` matches an explicit shot by id, never by time, so explicit
-        shots are not loaded: a coverage can list many, and ``covers`` would
-        never read them. The versions may belong to different devices, as on a
-        page of shots.
+        ``covers`` matches an explicit experiment by id, never by time, so explicit
+        experiments are not loaded: a coverage can list many, and ``covers`` would
+        never read them. The versions may belong to different facilities, as on a
+        page of experiments.
         """
         self._load(
             {
-                (version.device_name, endpoint)
+                (version.facility_name, endpoint)
                 for version in versions
                 for endpoint in _endpoints(as_coverage(version.applies_to))
             }
         )
 
     def load_for_overlap(
-        self, device_name: str | None, coverages: Iterable[Coverage]
+        self, facility_name: str | None, coverages: Iterable[Coverage]
     ) -> None:
-        """Look up, in one query, every shot ``coverages`` name on
-        ``device_name``, so validating a write issues no queries for them.
+        """Look up, in one query, every experiment ``coverages`` name on
+        ``facility_name``, so validating a write issues no queries for them.
 
-        ``overlaps`` places explicit shots on the timeline by their ``shot_at``,
-        so unlike ``load`` this includes explicit shots as well as range
+        ``overlaps`` places explicit experiments on the timeline by their ``started_at``,
+        so unlike ``load`` this includes explicit experiments as well as range
         endpoints. It takes coverages rather than versions because the coverage
         being validated comes from the request, not from a stored version, and
-        validation is always within one device.
+        validation is always within one facility.
         """
         self._load(
             {
-                (device_name, shot_id)
+                (facility_name, experiment_id)
                 for coverage in coverages
-                for shot_id in [*coverage.shots, *_endpoints(coverage)]
+                for experiment_id in [*coverage.experiments, *_endpoints(coverage)]
             }
         )
 
@@ -121,68 +124,77 @@ class CoverageMatcher:
         if not keys:
             return
         self._loaded |= dict.fromkeys(keys)
-        statement = select(Shot).where(tuple_(Shot.device_name, Shot.id).in_(keys))
-        for shot in self.session.exec(statement):
-            self._loaded[shot.device_name, shot.id] = shot
+        statement = select(Experiment).where(
+            tuple_(Experiment.facility_name, Experiment.id).in_(keys)
+        )
+        for experiment in self.session.exec(statement):
+            self._loaded[experiment.facility_name, experiment.id] = experiment
 
-    def shot(self, device_name: str | None, shot_id: str) -> Shot | None:
-        """The shot ``shot_id`` of ``device_name``, if it exists."""
-        if (device_name, shot_id) in self._loaded:
-            return self._loaded[device_name, shot_id]
+    def experiment(
+        self, facility_name: str | None, experiment_id: str
+    ) -> Experiment | None:
+        """The experiment ``experiment_id`` of ``facility_name``, if it exists."""
+        if (facility_name, experiment_id) in self._loaded:
+            return self._loaded[facility_name, experiment_id]
         return self.session.exec(
-            select(Shot).where(Shot.device_name == device_name, Shot.id == shot_id)
+            select(Experiment).where(
+                Experiment.facility_name == facility_name,
+                Experiment.id == experiment_id,
+            )
         ).first()
 
-    def covers_version(self, version: Dataset, shot: Shot) -> bool:
-        """Whether ``version``'s ``applies_to`` includes ``shot``."""
-        return self.covers(as_coverage(version.applies_to), shot)
+    def covers_version(self, version: Dataset, experiment: Experiment) -> bool:
+        """Whether ``version``'s ``applies_to`` includes ``experiment``."""
+        return self.covers(as_coverage(version.applies_to), experiment)
 
-    def covers(self, coverage: Coverage, shot: Shot) -> bool:
-        if shot.id in coverage.shots:
+    def covers(self, coverage: Coverage, experiment: Experiment) -> bool:
+        if experiment.id in coverage.experiments:
             return True
-        shot_at = as_utc(shot.shot_at)
-        if shot_at is None:
-            # Without shot_at only explicit membership can match.
+        started_at = as_utc(experiment.started_at)
+        if started_at is None:
+            # Without started_at only explicit membership can match.
             return False
-        for segment in self._range_segments(shot.device_name, coverage):
-            if segment.contains(shot_at):
+        for segment in self._range_segments(experiment.facility_name, coverage):
+            if segment.contains(started_at):
                 return True
         return False
 
     def overlaps(
-        self, device_name: str | None, first: Coverage, second: Coverage
+        self, facility_name: str | None, first: Coverage, second: Coverage
     ) -> bool:
-        if set(first.shots) & set(second.shots):
+        if set(first.experiments) & set(second.experiments):
             return True
         first_segments = self._range_segments(
-            device_name, first
-        ) + self._point_segments(device_name, first)
+            facility_name, first
+        ) + self._point_segments(facility_name, first)
         second_segments = self._range_segments(
-            device_name, second
-        ) + self._point_segments(device_name, second)
+            facility_name, second
+        ) + self._point_segments(facility_name, second)
         for segment in first_segments:
             for other_segment in second_segments:
                 if segment.overlaps(other_segment):
                     return True
         return False
 
-    def _shot_at(self, device_name: str | None, shot_id: str) -> datetime | None:
-        shot = self.shot(device_name, shot_id)
-        return as_utc(shot.shot_at) if shot else None
+    def _started_at(
+        self, facility_name: str | None, experiment_id: str
+    ) -> datetime | None:
+        experiment = self.experiment(facility_name, experiment_id)
+        return as_utc(experiment.started_at) if experiment else None
 
     def _range_segments(
-        self, device_name: str | None, coverage: Coverage
+        self, facility_name: str | None, coverage: Coverage
     ) -> list[_Segment]:
-        """Segments for a coverage's shot ranges and date ranges, not its shots."""
+        """Segments for a coverage's experiment ranges and date ranges, not its experiments."""
         segments: list[_Segment] = []
-        for shot_range in coverage.shot_ranges:
-            start = self._shot_at(device_name, shot_range.from_shot)
+        for experiment_range in coverage.experiment_ranges:
+            start = self._started_at(facility_name, experiment_range.from_experiment)
             end = (
-                self._shot_at(device_name, shot_range.to_shot)
-                if shot_range.to_shot is not None
+                self._started_at(facility_name, experiment_range.to_experiment)
+                if experiment_range.to_experiment is not None
                 else None
             )
-            if shot_range.from_shot is not None and start is None:
+            if experiment_range.from_experiment is not None and start is None:
                 continue
             segments.append(_Segment(start, end, end_inclusive=True))
         for date_range in coverage.date_ranges:
@@ -196,12 +208,12 @@ class CoverageMatcher:
         return segments
 
     def _point_segments(
-        self, device_name: str | None, coverage: Coverage
+        self, facility_name: str | None, coverage: Coverage
     ) -> list[_Segment]:
-        """Point segments for a coverage's explicit shots that have a shot_at."""
+        """Point segments for a coverage's explicit experiments that have a started_at."""
         points: list[_Segment] = []
-        for shot_id in coverage.shots:
-            moment = self._shot_at(device_name, shot_id)
+        for experiment_id in coverage.experiments:
+            moment = self._started_at(facility_name, experiment_id)
             if moment is not None:
                 points.append(_Segment(moment, moment, end_inclusive=True))
         return points

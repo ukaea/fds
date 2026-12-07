@@ -1,5 +1,5 @@
-DEVICE = "/devices/{name}"
-SHOT = "/devices/{name}/shots/{shot_id}"
+FACILITY = "/facilities/{name}"
+EXPERIMENT = "/facilities/{name}/experiments/{experiment_id}"
 DATASET = "/datasets/{id}"
 COLLECTION = "/collections/{id}"
 SOURCE = "/sources/{id}"
@@ -11,11 +11,13 @@ class Identifiers:
     def __init__(self, base: str) -> None:
         self.base = base.rstrip("/")
 
-    def device(self, name: str) -> str:
-        return self.base + DEVICE.format(name=name)
+    def facility(self, name: str) -> str:
+        return self.base + FACILITY.format(name=name)
 
-    def shot(self, device_name: str, shot_id: object) -> str:
-        return self.base + SHOT.format(name=device_name, shot_id=shot_id)
+    def experiment(self, facility_name: str, experiment_id: object) -> str:
+        return self.base + EXPERIMENT.format(
+            name=facility_name, experiment_id=experiment_id
+        )
 
     def dataset(self, id: object) -> str:
         return self.base + DATASET.format(id=id)
