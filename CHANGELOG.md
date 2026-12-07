@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.0](https://github.com/ukaea/fds/compare/v0.3.1...v0.4.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* Every path, field, query parameter and JSON-LD key that named a device or shot now names a facility or experiment, and the old names are not kept. Clients must use the new names, and identifiers under /v1/devices/ no longer resolve.
+* The reference UI refuses every write unless AUTH_URL is set to the address people use.
+* People signed in without a role no longer see restricted Devices and Shots that list no read_roles. To keep them visible, set read_roles on the Device, or [] for anyone signed in.
+
+### Features
+
+* Rename Device to Facility and Shot to Experiment ([#368](https://github.com/ukaea/fds/issues/368)) ([6e24195](https://github.com/ukaea/fds/commit/6e24195a0009e2a935de871062a628e11c1f2aa4))
+
+
+### Bug Fixes
+
+* Close gaps in access checks and test every route and MCP function ([#365](https://github.com/ukaea/fds/issues/365)) ([0dbdb70](https://github.com/ukaea/fds/commit/0dbdb70d2479cc9b673adf483f87edaf52f373d5))
+* Secure the UI's session, caching and headers ([#369](https://github.com/ukaea/fds/issues/369)) ([04a40c6](https://github.com/ukaea/fds/commit/04a40c6bfefaf171533f9ef067799c5e69086f48))
+
+
+### Documentation
+
+* Show httpx2 in the Python examples ([#362](https://github.com/ukaea/fds/issues/362)) ([9708395](https://github.com/ukaea/fds/commit/97083955aa7257b9efaf8fecf9408dd971653feb))
+
 ## [0.3.1](https://github.com/ukaea/fds/compare/v0.3.0...v0.3.1) (2026-11-27)
 
 
