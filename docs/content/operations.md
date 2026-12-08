@@ -55,9 +55,8 @@ people should be able to plot, separated by spaces, such as `https://s3.echo.stf
 Content-Security-Policy lets a dataset's page connect to those stores and to no other site. A
 dataset in a store left out still offers its download and the code to open it, but is not plotted.
 
-The policy is sent report-only for now, so a store left out is reported rather than refused.
-Browsers send their reports to the UI at `/api/csp-report`, which logs each as one line beginning
-`[CSP]`. A report naming a store means it is missing from `STORAGE_ORIGINS`.
+Browsers report what the policy refuses to the UI at `/api/csp-report`, which logs each report as
+one line beginning `[CSP]`. A report naming a store means it is missing from `STORAGE_ORIGINS`.
 
 Each carries four kinds of tag:
 

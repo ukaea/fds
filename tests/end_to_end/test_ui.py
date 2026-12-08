@@ -41,11 +41,21 @@ def test_the_ui_passes_on_a_write_from_its_own_pages(http_client: httpx.Client, 
 def test_each_page_gets_a_fresh_nonce(http_client: httpx.Client, ui_url):
     first = http_client.get(f"{ui_url}/datasets")
     second = http_client.get(f"{ui_url}/datasets")
-    policy = first.headers["content-security-policy-report-only"]
+    policy = first.headers["content-security-policy"]
     (nonce,) = set(re.findall(r"'nonce-([^']+)'", policy))
 
     assert f'nonce="{nonce}"' in first.text
-    assert second.headers["content-security-policy-report-only"] != policy
+    assert second.headers["content-security-policy"] != policy
+    assert "content-security-policy-report-only" not in first.headers
+
+
+def test_a_missing_page_has_no_style_the_policy_refuses(http_client: httpx.Client, ui_url):
+    response = http_client.get(f"{ui_url}/no-such-page")
+    policy = response.headers["content-security-policy"]
+    (nonce,) = set(re.findall(r"'nonce-([^']+)'", policy))
+
+    assert response.status_code == 404
+    assert all(f'nonce="{nonce}"' in tag for tag in re.findall(r"<style[^>]*>", response.text))
 
 
 def test_the_ui_does_not_name_its_server_software(http_client: httpx.Client, ui_url):
