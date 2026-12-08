@@ -49,13 +49,17 @@ def test_each_page_gets_a_fresh_nonce(http_client: httpx.Client, ui_url):
     assert "content-security-policy-report-only" not in first.headers
 
 
-def test_a_missing_page_has_no_style_the_policy_refuses(http_client: httpx.Client, ui_url):
+def test_a_missing_page_has_no_style_the_policy_refuses(
+    http_client: httpx.Client, ui_url
+):
     response = http_client.get(f"{ui_url}/no-such-page")
     policy = response.headers["content-security-policy"]
     (nonce,) = set(re.findall(r"'nonce-([^']+)'", policy))
 
     assert response.status_code == 404
-    assert all(f'nonce="{nonce}"' in tag for tag in re.findall(r"<style[^>]*>", response.text))
+    assert all(
+        f'nonce="{nonce}"' in tag for tag in re.findall(r"<style[^>]*>", response.text)
+    )
 
 
 def test_the_ui_does_not_name_its_server_software(http_client: httpx.Client, ui_url):
