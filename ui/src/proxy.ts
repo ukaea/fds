@@ -39,8 +39,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  // A fresh nonce for every page. Report-only until the reports show the policy
-  // blocks nothing the pages need.
+  // A fresh nonce for every page.
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64');
   const policy = contentSecurityPolicy(nonce, {
     plotsData: PLOTS_DATA.some((page) => page.test(pathname)),
@@ -49,10 +48,10 @@ export function proxy(request: NextRequest) {
   // Next reads the nonce from the policy on the request and puts it on its own
   // scripts. The root layout reads it from x-nonce.
   const headers = new Headers(request.headers);
-  headers.set('content-security-policy-report-only', policy);
+  headers.set('content-security-policy', policy);
   headers.set('x-nonce', nonce);
 
   const response = NextResponse.next({ request: { headers } });
-  response.headers.set('content-security-policy-report-only', policy);
+  response.headers.set('content-security-policy', policy);
   return response;
 }
