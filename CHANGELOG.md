@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/ukaea/fds/compare/v0.4.0...v0.4.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* Enforce the UI's Content-Security-Policy ([#377](https://github.com/ukaea/fds/issues/377)) ([f95a69b](https://github.com/ukaea/fds/commit/f95a69b3b3695e62fc8517bcdfa8cbec97b5dbcb))
+
 ## [0.4.0](https://github.com/ukaea/fds/compare/v0.3.1...v0.4.0) (2026-12-07)
 
 
