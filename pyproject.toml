@@ -22,17 +22,17 @@ classifiers = [
 dependencies = [
     "alembic>=1.20.1",
     "psycopg[binary]>=3.3.9",
-    "cachetools>=8.0.4",
+    "cachetools>=8.0.5",
     "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
-    "pydantic-settings>=2.16.3",
+    "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
     "cryptography>=50.0.2",
     "sqlmodel>=0.0.50",
     "structlog>=26.1.0",
-    "opentelemetry-api>=1.45.3",
+    "opentelemetry-api>=1.46.1",
     "pyld>=3.3.0",
-    "httpx2>=2.17.0",
-    "fastmcp>=4.2.6",
+    "httpx2>=2.18.0",
+    "fastmcp>=4.2.7",
 ]
 
 [project.urls]
@@ -43,10 +43,10 @@ Issues = "https://github.com/ukaea/fds/issues"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.44.17",
+    "boto3>=1.44.19",
 ]
 gcs = [
-    "google-auth>=2.63.1",
+    "google-auth>=2.63.3",
     "requests>=2.34.2",
 ]
 azure = [
