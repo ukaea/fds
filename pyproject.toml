@@ -31,8 +31,8 @@ dependencies = [
     "structlog>=26.1.0",
     "opentelemetry-api>=1.46.1",
     "pyld>=3.3.0",
-    "httpx2>=2.18.0",
-    "fastmcp>=4.2.7",
+    "httpx2>=2.18.1",
+    "fastmcp>=4.2.9",
 ]
 
 [project.urls]
@@ -43,10 +43,10 @@ Issues = "https://github.com/ukaea/fds/issues"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.44.19",
+    "boto3>=1.44.23",
 ]
 gcs = [
-    "google-auth>=2.63.3",
+    "google-auth>=2.63.5",
     "requests>=2.34.2",
 ]
 azure = [
@@ -65,7 +65,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-mock>=3.17.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "pyright>=1.1.414",
     "testcontainers[postgres]>=4.15.0",
     "moto[s3,sts]>=5.2.6",
