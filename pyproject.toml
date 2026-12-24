@@ -27,12 +27,12 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
     "cryptography>=50.0.2",
-    "sqlmodel>=0.0.50",
+    "sqlmodel>=0.0.51",
     "structlog>=26.1.0",
-    "opentelemetry-api>=1.46.1",
+    "opentelemetry-api>=1.46.2",
     "pyld>=3.3.0",
     "httpx2>=2.18.1",
-    "fastmcp>=4.2.9",
+    "fastmcp>=4.2.10",
 ]
 
 [project.urls]
@@ -43,10 +43,10 @@ Issues = "https://github.com/ukaea/fds/issues"
 
 [project.optional-dependencies]
 s3 = [
-    "boto3>=1.44.23",
+    "boto3>=1.45.5",
 ]
 gcs = [
-    "google-auth>=2.63.5",
+    "google-auth>=2.63.7",
     "requests>=2.34.2",
 ]
 azure = [
@@ -54,7 +54,7 @@ azure = [
     "azure-identity>=1.27.1",
 ]
 otel = [
-    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "opentelemetry-instrumentation-fastapi>=0.65b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.65b0",
     "opentelemetry-sdk>=1.44.0",
@@ -65,7 +65,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-mock>=3.17.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "pyright>=1.1.414",
     "testcontainers[postgres]>=4.15.0",
     "moto[s3,sts]>=5.2.6",
